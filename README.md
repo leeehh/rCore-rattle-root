@@ -26,12 +26,6 @@ make -C rCore/os verify
 
 在 `rCore/os/` 下可直接执行 `make run` 启动 QEMU，执行 `make verify` 验证内核逻辑，或执行 `make dual` 同时构建和验证。
 
-需要外部用户程序时，在仓库根目录运行[准备脚本](docs/scripts/setup-user.sh)。脚本会在缺少 `rCore/user/` 时克隆用户程序，并按需应用 nightly 补丁。
-
-```bash
-./docs/scripts/setup-user.sh
-```
-
 ## 依赖环境与工具版本
 
 | 环境 | 依赖与版本 |

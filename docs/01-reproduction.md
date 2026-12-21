@@ -80,23 +80,6 @@ make -C rCore/os check-bss
 ```bash
 git -C rCore switch ch2
 git -C rCore switch ch2-rattle
-```
-
-第 2 至 8 章共用独立的 `rCore/user/`。在外层仓库运行[用户程序准备脚本](scripts/setup-user.sh)，可重复执行。
-
-```bash
-./docs/scripts/setup-user.sh
-```
-
-- 缺少 `user/` 时，从 [LearningOS/rCore-Tutorial-Test](https://github.com/LearningOS/rCore-Tutorial-Test) 克隆到 `rCore/user/`。已有仓库时直接使用本地源码，跳过拉取。
-- 优先读取当前章节的 `scripts/user-nightly.patch`。在 `main` 等没有补丁文件的分支，依次从本地 `ch2-rattle` 和 `origin/ch2-rattle` 读取，无需切换分支。
-- 已打补丁时跳过。遇到冲突、同名普通目录或符号链接时停止并保留现场。脚本不提交、不重置。补丁在新克隆的用户仓库里表现为未提交改动，`rCore` 忽略整个 `user/`。
-
-补丁更新 `rust-toolchain.toml` 的 nightly 和 RV64 目标，调整用户库的 panic 消息、打印宏、BSS 与堆指针写法，并适配第 7、8 章的函数地址转换、可变静态变量访问和裸汇编。保留 panic 处理。第二章 7 个应用的源文件和测试断言没有改动。
-
-随后可以独立运行、验证和调试内核。
-
-```bash
 make -C rCore/os run
 make -C rCore/os run LOG=TRACE
 make -C rCore/os dual
@@ -114,7 +97,7 @@ make -C rCore/os check-trap
 
 ## 前两章回归记录
 
-以下结果来自独立克隆的工作区。子模块和外部用户程序取自本机仓库，用户程序从未打补丁的来源重新应用补丁。复用了现有编译器、程序逻辑和 Cargo 缓存。两章均运行了 `make run`、`make check` 和 `make check-bss`，第二章另运行 `make check-trap`。
+以下结果来自独立克隆的工作区。子模块和外部用户程序取自本机仓库。复用了现有编译器、程序逻辑和 Cargo 缓存。两章均运行了 `make run`、`make check` 和 `make check-bss`，第二章另运行 `make check-trap`。
 
 | 检查 | 第一章 | 第二章 |
 | --- | --- | --- |

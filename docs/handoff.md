@@ -17,7 +17,7 @@ rCore-Rattle/                  外层 Git 仓库
     └── antt/                  AnTT 证明检查器
 ```
 
-外层仓库记录两个子模块各自的一次提交，`rCore` 默认指向公用框架所在的 `main`。章节分支和提交历史属于 `rCore`。第一次在新机器上运行时，按[构建与复现](01-reproduction.md)准备本地分支和用户程序。从外层根目录运行 `./docs/scripts/setup-user.sh` 可以准备第 2 至 8 章的用户程序。已有工程可以直接查看章节说明。
+外层仓库记录两个子模块各自的一次提交，`rCore` 默认指向公用框架所在的 `main`。章节分支和提交历史属于 `rCore`。第一次在新机器上运行时，按[构建与复现](01-reproduction.md)准备本地分支。已有工程可以直接查看章节说明。
 
 ```bash
 git -C rCore show main:README.md
@@ -49,7 +49,7 @@ git -C rCore show ch2-rattle:verification/README.md
 
 | 文件 | 内容 |
 | --- | --- |
-| [01 构建与复现](01-reproduction.md) | 子模块、编译器、外部用户程序、前两章命令和后续各章运行场景 |
+| [01 构建与复现](01-reproduction.md) | 子模块、编译器、前两章命令和后续各章运行场景 |
 | [02 双编译与模块化验证](02-dual-build.md) | 共享源码、HAL、标注转换、证明入口和正式 MIR |
 | [03 内核规格与证明进度](03-specs.md) · [JSON](data/specs.json) | 第 1 至 8 章的 42 项局部规格、边界和实现路径 |
 | [04 系统性质](04-system.md) | S1 的实际结论与其余系统目标的证明计划 |
