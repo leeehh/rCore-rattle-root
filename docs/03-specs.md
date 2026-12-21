@@ -2,7 +2,7 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格。前四章 19 项已在平台契约下验证，第 5 至 8 章 23 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
+**第 1 至 8 章共 42 项局部规格。前五章 25 项已在平台契约下验证，第 6 至 8 章 17 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
@@ -10,6 +10,8 @@
 git -C rCore show ch1-rattle:os/src/kernel/boot.rs
 git -C rCore show ch2-rattle:verification/proofs/Lib.antt
 git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
+git -C rCore show ch4-rattle:verification/proofs/Isolation.antt
+git -C rCore show ch5-rattle:verification/proofs/System.antt
 ```
 
 下文路径相对于对应的 `rCore` 分支。在相应分支的 `os/` 下运行 `make verify` 做正式证明。运行 `make check` 还会执行 `verification/run.py` 中的变异测试，逐项检查错误实现是否在指定目标上被拒绝。
@@ -186,53 +188,55 @@ git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 
 ## ch5　进程与调度
 
-### C5.1　fork 与发布 · 组装
+本章在 `ch5-rattle` 上验证。进程、地址空间和调度的组合关系见[第五章模型与证明](08-ch5-design.md)。
 
-[os/src/task/task.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/task.rs)　｜　边界 M、S、H
+### C5.1　fork 与发布 · 已验证
 
-- **前提**　父进程合法，可用 PID、栈和帧足够，复制区域稳定。
-- **要证**　父获子 PID，子返回槽为 0，私有数据起始相等且物理帧不重叠，父子关系双向，恰好发布一个 Ready 子进程。共享跳板单列。
-- **反例或边界样例**　复制后共用可写数据帧，子继承父返回值，重复入队。
+`os/src/kernel/process.rs` · `os/src/kernel/mm/frames.rs` · `verification/properties/process.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/task.rs) · 边界 M、S、H
 
-### C5.2　exec 与 spawn · 组装
+- **前提**　父进程现场已经前移 PC，区域和源帧稳定，私有页分配成功，子进程尚未发布。
+- **已证**　复制区间检查源、目标帧不同，目标字节初始等于源字节。子进程修正内核栈顶并返回 0，父进程返回子 PID。先登记父子关系，再发布一次。
+- **反例与边界**　源目标别名、漏复制、子进程继承父返回值或重复入队。跳板共享，用户数据页与 Trap 页私有。实际分配与容器由平台保证。
 
-[os/src/task/task.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/task.rs)　｜　边界 M、B
+### C5.2　exec 与 spawn · 已验证
 
-- **前提**　按名查找结果已知，若存在则 ELF 满足装载契约。
-- **要证**　exec 保留进程身份并切换镜像、栈、Trap 上下文。spawn 新建子进程，按 ELF 初始化。找不到目标单列失败。比对 exec 只更新 base_size 等字段后的堆边界。
-- **反例或边界样例**　先扩堆再 exec 后调用 sbrk，检查旧 break。路径不存在。
+`os/src/kernel/syscall.rs` · `os/src/kernel/process.rs` · `os/src/hal/process.rs` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/task.rs) · 边界 M、B、S、H
 
-### C5.3　stride 选择 · 先证
+- **前提**　目录和 ELF 元数据有效，用户根稳定。成功替换前已准备好新的地址空间和独立的 Trap 页。
+- **已证**　按候选名长度检查可读字节与结尾 NUL。spawn 使用新现场和默认调度参数。exec 在保留 PID 的同时切换根与 Trap 页，重置堆到新栈顶，再退役旧镜像。
+- **反例与边界**　跨页名称、缺少 NUL、错误的根或 Trap、扩堆后替换镜像。查找失败返回 -1，实际 ELF 解析和装载资源由平台保证。
 
-[os/src/task/manager.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/manager.rs)　｜　边界 S
+### C5.3　stride 选择 · 已验证
 
-- **前提**　队列无重复，优先级至少 2，累加无溢出。
-- **要证**　空队列无候选，否则取最早的最小 stride 项，移出并只给它累加一次 BIG_STRIDE 整除 prio，其他项相对顺序不变。
-- **反例或边界样例**　并列取末项。prio 大于 BIG_STRIDE 时错误强制最小步长 1。
+`os/src/kernel/task.rs` · `os/src/hal/sched.rs` · `verification/specs/Switch.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/manager.rs) · 边界 S
 
-### C5.4　退出与孤儿接管 · 组装
+- **前提**　就绪队列快照稳定，优先级在 2 到 isize::MAX 之间，本次加法不溢出。
+- **已证**　选择队列中最早的最小 stride，仅对选中进程增加 65536 / priority，其他条目的编号、优先级、分值和次序保持。空队列不变。
+- **反例与边界**　相同 stride、空队列、负优先级和最高优先级。步长可为零，不能据此推出无饥饿或长期比例公平。
 
-[os/src/task/mod.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/mod.rs)　｜　边界 S、M
+### C5.4　退出与孤儿接管 · 已验证
 
-- **前提**　普通非初始进程退出，父与 INITPROC 可用，交接不被并发打断。
-- **要证**　记录退出码并成为 Zombie，交接后不能再调度。子女转归 INITPROC，父子视图一致。区分回收用户数据页与稍后释放 PID。
-- **反例或边界样例**　子进程先退出，兄弟仍运行，父退出后孤儿丢失。
+`os/src/kernel/process.rs` · `os/src/platform/task/mod.rs` · `verification/specs/Process.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/task/mod.rs) · 边界 S、M
 
-### C5.5　选择可等待子进程 · 先证
+- **前提**　PID 0 存活，当前非初始进程具有合法父子关系，退出期间无并发修改。
+- **已证**　记录退出码并依次转交子女。合法迁移保持父子双向一致、父代更早及父进程唯一。旧镜像退役后不能再次执行。
+- **反例与边界**　遗漏子女、提交前回收、恢复旧镜像。PID 0 退出沿用完成 panic。PID 与栈的实际释放依赖最后一个强引用的析构。
 
-[os/src/syscall/process.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/syscall/process.rs)　｜　边界 S、M
+### C5.5　选择可等待子进程 · 已验证
 
-- **前提**　指定 PID 或 -1，有效用户写回地址，独占子列表。
-- **要证**　无匹配返回 -1，匹配但无 Zombie 返回 -2，两者均不移除。成功选择首个匹配 Zombie、写退出码、返回其 PID 并只收一次。
-- **反例或边界样例**　首个子仍活、第二个已退出。连续等待同一个实例。
+`os/src/kernel/process.rs` · `os/src/kernel/syscall.rs` · `verification/proofs/Process.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/syscall/process.rs) · 边界 S、M
 
-### C5.6　跨版映射失败 · 组装
+- **前提**　子进程列表和退出状态稳定，选择指定 PID 或任意子进程。写回期间父进程页表稳定。
+- **已证**　无匹配与尚未退出分别对应 -1 和 -2。选择首个匹配 Zombie。完整写入 4 字节退出码后才移除，失败保持可等待。同一代进程至多回收一次。
+- **反例与边界**　只读尾页、跨非连续帧的负退出码、重试、二次等待和 PID 复用。等待调用的返回值与写入的退出码分开观察。
 
-[os/src/mm/memory_set.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/mm/memory_set.rs)　｜　边界 M
+### C5.6　映射失败与回滚 · 已验证
 
-- **前提**　无冲突区间，按页顺序尝试，无外部干扰。
-- **要证**　ch5 的 mmap 失败移除本次成功安装的叶映射，不发布新段，回收临时数据帧。中间页表、帧栈次序等另记，不能声称字节级回滚。
-- **反例或边界样例**　第二次取帧失败却保留第一叶项，或误删已有映射。
+`os/src/kernel/mm/frames.rs` · `os/src/hal/frames.rs` · `verification/properties/frames.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a6cba0264286daffb91e07d4bb7af5a6dfba1ac3/os/src/mm/memory_set.rs) · 边界 M、H
+
+- **前提**　请求区间有效，段构造从无暂存帧的状态开始，页表和帧端口满足单核互斥契约。
+- **已证**　冲突时保持原状。中途失败撤销已安装前缀、取消暂存并归还本次数据帧。成功才提交整段或新的堆边界。
+- **反例与边界**　申请中途耗尽，随后在相同起点重新映射。允许保留新分配的中间表页和不同的帧回收次序。第四章的部分构建行为另见 C4.4。
 
 ## ch6　文件与描述符
 

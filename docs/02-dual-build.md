@@ -50,7 +50,7 @@
 
 ## 从 Rust 源码到验证工程
 
-前四章的 `verification/run.py` 都指定 `modules=("hal", "kernel")`。只在这两个目录中编写要提取的 Rust 实现。以下是前四章共有的 `os/src/kernel/logging.rs` 中的日志筛选函数，省略了说明注释。
+前五章的 `verification/run.py` 都指定 `modules=("hal", "kernel")`。只在这两个目录中编写要提取的 Rust 实现。以下是前五章共有的 `os/src/kernel/logging.rs` 中的日志筛选函数，省略了说明注释。
 
 ```rust
 //@ #![dialect(Rust)]
@@ -70,7 +70,7 @@ pub fn enabled(level: u8, ceiling: u8) -> bool
 - 共享源码的条件编译仅支持 `#[cfg(test)]`。板级配置、环境变量和汇编留在平台侧。宏由两个编译器分别展开，转换器不展开宏。
 - 驱动将生成的共享模块与章节、框架提供的手写 `.rt` 组装到独立构建目录。在生成树中，`kernel/boot.rs` 对应 `kernel/boot.rt`，目录入口 `name/mod.rs` 或 `name/mod.rt` 对应 `name.rt`。修改原始文件，下一次构建会重建相应模式的输出目录。
 
-在外层仓库根目录执行以下命令，可在保留当前章节分支的同时查看工具和前四章的详细说明。
+在外层仓库根目录执行以下命令，可在保留当前章节分支的同时查看工具和前五章的详细说明。
 
 ```bash
 git -C rCore show main:tools/rs2rt/README.md
@@ -79,6 +79,7 @@ git -C rCore show ch1-rattle:verification/README.md
 git -C rCore show ch2-rattle:verification/README.md
 git -C rCore show ch3-rattle:verification/README.md
 git -C rCore show ch4-rattle:verification/README.md
+git -C rCore show ch5-rattle:verification/README.md
 ```
 
 ## 如何读函数证明
@@ -97,6 +98,8 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 
 **第四章的内存模型。** 共享 `kernel/mm/` 实现三级遍历、PTE 更新、帧处理、区间策略、ELF 页装载和用户缓冲区分段。平台模型按物理页和槽号提供表项，按任意观察地址记录字节。AnTT 用 `Represents` 连接用户根的查询结果与帧归属模型。见[第四章说明](07-ch4-design.md)。
 
+**第五章的进程模型。** `kernel/process.rs` 与 `kernel/task.rs` 分别处理进程生命周期和 stride 选择。两侧平台分别提供真实容器和模型观察量。`proofs/System.antt` 的 `Trace` 同步进程、调度和内存的提交点。`project_trace` 证明同一条有限路径满足三种迁移关系，`process_access` 将用户访问归属到存活进程的当前镜像。见[第五章说明](08-ch5-design.md)。
+
 ## 构建和排查
 
 先按[环境与运行](01-reproduction.md)准备子模块、分支和所需用户程序。在外层仓库根目录使用 `make -C rCore/os 目标`，或进入 `rCore/os/` 直接执行下表命令。
@@ -108,7 +111,7 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 | `make verify` | 正式执行下列四个阶段，导出经过检查的 MIR。 |
 | `make dual` | 完成 `build` 和 `verify`。启动 QEMU 另用 `make run`。 |
 | `make check` | 正式验证后运行指定反例、宿主 Rust 测试和 QEMU 回归。 |
-| `make check-bss`、`make check-trap` | 独立的 GDB 检查。前四章都有 BSS 检查，第二至四章另有 Trap 检查。 |
+| `make check-bss`、`make check-trap` | 独立的 GDB 检查。前五章都有 BSS 检查，第二至五章另有 Trap 检查。 |
 
 构建驱动按阶段写出文件。预览产物放在 `os/target/verification/preview/`，正式产物放在 `os/target/verification/verified/`。目录中的 `src/` 保存本次验证工程。产物名以章节名开头，各章 AnTT 导入统一使用 `Rattle.rcore` 命名空间。
 
@@ -119,7 +122,7 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 | `typing` | 检查定理中的 MIR 类型和静态初始化，生成 `chN.typing` | 类型、布局及初始状态 |
 | `verdict --mir` | 基于前面检查的结果做程序级检查，输出 `chN.mir` | 驱动要求 MIR 非空，且未生成附加公理清单 |
 
-默认情况下，`verification/run.py` 在 `rCore/` 执行 `git archive main:tools`，从**子模块自己的本地 `main` 分支**一次取出已提交的转换器和驱动。章节自己的 `verification/proofs/Lib.antt` 优先于框架默认文件。第二章的 QEMU 差分回归读取本地 `ch2`，第三章读取 `ch3` 或 `origin/ch3`。
+默认情况下，`verification/run.py` 在 `rCore/` 执行 `git archive main:tools`，从**子模块自己的本地 `main` 分支**一次取出已提交的转换器和驱动。章节自己的 `verification/proofs/Lib.antt` 优先于框架默认文件。第二章的 QEMU 差分回归读取本地 `ch2`，第三至五章读取各自的 `chN` 或 `origin/chN`。
 
 - `RCORE_TOOLS` 可指向含 `rs2rt/` 和 `verification/` 的本地工具目录，便于联调尚未提交的改动。`RS2RT` 可直接指定已构建的转换器。
 - `RATTLE` 默认使用 `PATH` 中的 `rattle`。`RATTLE_ROOT` 默认指向外层仓库的 `rattle/rattle/`。缺少预构建逻辑库时，驱动会在该目录执行 `bazel build //bazel:checked_linux_logic`。
@@ -127,8 +130,8 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 ## 证明与运行各能说明什么
 
 - **正式证明**以输入满足前置条件、平台履行 HAL 契约为前提，覆盖共享代码发出的请求、模型中的状态变化以及明确写出的定理。真实的链接布局、可访问内存、CSR、汇编、SBI 和 MMIO 由部署环境负责。
-- **反例检查**保留契约和证明，只在临时副本中改动共享 Rust 实现或平台模型。第一章有 19 项，第二章有 37 项，第三章有 38 项。每项要求 `contracts` 成功、`theorem` 在指定目标失败，并由求解器的反例或变异后宿主程序的失败提供见证。例如，第二章将游标推进量从 1 改成 2，必须违反 `returns-clause-step`。第三章还针对模型修改 SPIE 和 SIE 的传递、到期判断、中断投递资格或保存的用户 PC，检查相应后置条件能否排除错误。
-- **运行检查**用宿主测试记录调用和边界输入，用 QEMU 观察实际输出、异常和退出命令，用 GDB 查看清零范围或恢复现场。第二、三章对照两个内核时使用相同的用户程序。第三章允许因抢占而产生的跨任务输出交错。
+- **反例检查**保留契约和证明，只在临时副本中改动共享 Rust 实现或平台模型。第一章有 19 项，第二章有 37 项，第三、四章各有 38 项，第五章有 55 项。每项要求 `contracts` 成功、`theorem` 在指定目标失败，并由求解器的反例或变异后宿主程序的失败提供见证。例如，第二章将游标推进量从 1 改成 2，必须违反 `returns-clause-step`。第三章还针对模型修改 SPIE 和 SIE 的传递、到期判断、中断投递资格或保存的用户 PC，检查相应后置条件能否排除错误。
+- **运行检查**用宿主测试记录调用和边界输入，用 QEMU 观察实际输出、异常和退出命令，用 GDB 查看清零范围或恢复现场。第二至五章对照两个内核时使用相同的用户程序。第三章允许因抢占而产生的跨任务输出交错。
 - **结论范围**限于已写出的前提与观察量。两种编译器各自展开宏，临时值析构、指针与机器语义也可能不同。完整的 RV64 机器码等价性、硬件事件轨迹以及任意用户程序的终止性仍在证明范围之外。
 
 ## 接入下一章

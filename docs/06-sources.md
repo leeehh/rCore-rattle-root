@@ -15,8 +15,9 @@
 | 第三章 | [参考实现 ch3](https://github.com/leeehh/rCore-rattle/tree/ch3/os) · `ch3-rattle:os/src/kernel/dispatch.rs` · `ch3-rattle:verification/README.md` |
 | 第三章的现场和调度 | `ch3-rattle:verification/platform/` 下的 `trap.rt`、`switch.rt`、`timer.rt` · `verification/specs/` 与 `verification/proofs/` 中的 `Machine.antt`、`Scheduler.antt` · [S2](04-system.md) |
 | 第四章 | [地址空间模型](07-ch4-design.md) · `ch4-rattle:os/src/kernel/mm/` · `ch4-rattle:verification/proofs/Isolation.antt` |
+| 第五章 | [进程模型与证明](08-ch5-design.md) · `ch5-rattle:os/src/kernel/process.rs` · `ch5-rattle:os/src/kernel/task.rs` · `ch5-rattle:verification/proofs/System.antt` |
 | 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) |
-| 运行证据 | [前四章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
+| 运行证据 | [前五章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
 
 从外层仓库根目录查看本地代码。若尚未创建某个本地分支，查看时可使用带 `origin/` 前缀的远程跟踪引用。
 
@@ -34,6 +35,8 @@ git -C rCore show ch3-rattle:verification/proofs/Machine.antt
 git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 git -C rCore show ch4-rattle:verification/README.md
 git -C rCore show ch4-rattle:verification/proofs/Isolation.antt
+git -C rCore show ch5-rattle:verification/README.md
+git -C rCore show ch5-rattle:verification/proofs/System.antt
 ```
 
 ## Rattle、AnTT 和 Rust

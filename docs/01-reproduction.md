@@ -172,18 +172,34 @@ make -C rCore/os check-trap
 
 地址模型、证明前提及与参考实现的变化见[第四章说明](07-ch4-design.md)。
 
+## ch5　进程和调度
+
+```bash
+git -C rCore switch ch5-rattle
+./rCore/scripts/setup-user.sh
+make -C rCore/os mir
+make -C rCore/os dual
+make -C rCore/os check RCORE_CHECK_JOBS=8
+make -C rCore/os check-bss
+make -C rCore/os check-trap
+make -C rCore/os run
+```
+
+默认 `CHAPTER=5 TEST=5 BASE=1`。进入 `>> ` 提示符后，输入 `ch5b_forktest_simple`，核对子进程退出码 100、命令退出码 0 和提示符再次出现。还可运行 `ch5b_usertest`。按 `Ctrl+A` 再按 `x` 退出 QEMU。用 `make -C rCore/os run BASE=2` 启动扩展组后可输入 `ch5_spawn1`、`ch5_stride`、`ch5_usertest`。正常 shell 驻留，PID 0 退出时保留完成 panic。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 双编译 | `make mir`、`make dual` 通过，正式产物为 `os/target/verification/verified/ch5.mir`。 |
+| 变异与宿主 | 55 项变异在预期证明目标被拒绝，38 项 Rust 测试通过。 |
+| QEMU 对照 | 从 `ch5` 或 `origin/ch5` 提取参考内核。两次分别内嵌同一组 19 和 43 个 ELF。基础组 7 条命令、扩展组 5 条命令与参考结果一致，含 30 个孤儿的回收。 |
+| 额外 RV64 用例 | 临时加入 `rv64_process.rs` 与 `rv64_image.rs`，核对复制隔离、跨页读写、写回失败与重试、PID 复用、耗尽后再次映射和 exec 堆重置。 |
+| GDB | 本次观察到 33,558,528 字节 BSS 清零且相邻保护区未变。记录 9 次 Trap 进入、7 次 idle 交接、3 个用户根。核对跳板、动态栈及 exec 的 Trap 页替换。 |
+
+详细的硬件模型、参考行为和有意调整见[第五章说明](08-ch5-design.md)。
+
 ## 后续章节计划
 
-以下是第 5 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
-
-### ch5　进程和调度
-
-参考文件　`os/src/task/task.rs`、`os/src/syscall/process.rs`、`os/src/mm/memory_set.rs`
-
-- **变化**　ELF 按名查找，引入 `ch5b_initproc`、shell、父子树、进程生命周期、idle 中转和 stride 选择。用户返回值由系统调用层及 Trap 层最终写回。ch4 的 trace 分发不再保留。
-- **验收**　从 shell 运行实际存在的 `ch5b_forktest_simple`、`ch5_spawn1`、`ch5_stride`、`ch5b_exit`、`ch5b_forktree`。记录创建 PID、父子返回、等待对象和退出码，观察孤儿移交。不要把 shell 可用当成回收正确。
-- **特别核对**　`exec` 的镜像切换与已有堆边界分别审计。本章 `mmap` 失败会撤销本次已装叶项，不能推导中间页表等所有内部状态不变。stride 选择最小值，整数步长可能为零。
-- **先证明**　C5.1–C5.6。有限步决策与无饥饿分开处理。
+以下是第 6 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
 
 ### ch6　easy-fs 与文件描述符
 
