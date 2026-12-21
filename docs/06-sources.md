@@ -12,8 +12,10 @@
 | 第一章 | [参考实现 ch1](https://github.com/leeehh/rCore-rattle/tree/ch1/os) · [共享启动逻辑](https://github.com/leeehh/rCore-rattle/blob/ch1-rattle/os/src/kernel/boot.rs) · [验证说明](https://github.com/leeehh/rCore-rattle/blob/ch1-rattle/verification/README.md) |
 | 第二章 | [参考实现 ch2](https://github.com/leeehh/rCore-rattle/tree/ch2/os) · [批处理实现](https://github.com/leeehh/rCore-rattle/blob/ch2-rattle/os/src/kernel/batch.rs) · [验证说明](https://github.com/leeehh/rCore-rattle/blob/ch2-rattle/verification/README.md) |
 | 第二章的迁移与证明 | [状态与迁移](https://github.com/leeehh/rCore-rattle/blob/ch2-rattle/verification/specs/Lib.antt) · [精化和归纳](https://github.com/leeehh/rCore-rattle/blob/ch2-rattle/verification/proofs/Lib.antt) · [组合场景](https://github.com/leeehh/rCore-rattle/blob/ch2-rattle/verification/properties/batch.rt) |
+| 第三章 | [参考实现 ch3](https://github.com/leeehh/rCore-rattle/tree/ch3/os) · `ch3-rattle:os/src/kernel/dispatch.rs` · `ch3-rattle:verification/README.md` |
+| 第三章的现场和调度 | `ch3-rattle:verification/platform/` 下的 `trap.rt`、`switch.rt`、`timer.rt` · `verification/specs/` 与 `verification/proofs/` 中的 `Machine.antt`、`Scheduler.antt` · [S2](04-system.md) |
 | 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) |
-| 运行证据 | [前两章实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
+| 运行证据 | [前三章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
 
 从外层仓库根目录查看本地代码。若尚未创建某个本地分支，查看时可使用带 `origin/` 前缀的远程跟踪引用。
 
@@ -25,6 +27,10 @@ git -C rCore show ch1-rattle:verification/proofs/Invariants.antt
 git -C rCore show ch2-rattle:os/src/platform/trap/mod.rs
 git -C rCore show ch2-rattle:verification/properties/batch.rt
 git -C rCore show ch2-rattle:verification/qemu.py
+git -C rCore show ch3-rattle:os/src/kernel/dispatch.rs
+git -C rCore show ch3-rattle:verification/platform/switch.rt
+git -C rCore show ch3-rattle:verification/proofs/Machine.antt
+git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 ```
 
 ## Rattle、AnTT 和 Rust

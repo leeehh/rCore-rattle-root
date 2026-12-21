@@ -95,6 +95,45 @@ make -C rCore/os check-trap
 3. `__restore` 进入用户态。发生 Trap 后，汇编保存现场，`trap_handler` 调用共享的 `Batch::on_trap`。成功的 write 返回原应用，仅更新 `sepc` 和 `a0`。exit 或指定异常推进到下一个应用，耗尽后正常关机。未知调用等致命错误进入 panic。
 4. 验证入口 `main.rt` 到首次交接为止。后续执行通过函数契约、组合场景和 AnTT 迁移定理检查。证明分解见 [C2.1 至 C2.4](03-specs.md)、[应用状态迁移](04-system.md)和[系统调用](05-syscalls.md)。
 
+## ch3　多道程序与分时多任务
+
+第三章的 QEMU 差分回归优先读取本地 `ch3`，也可以读取 `origin/ch3`。回归使用 `fdtget` 读取 QEMU 设备树的时基。Debian 和 Ubuntu 由 `device-tree-compiler` 提供该命令。
+
+```bash
+git -C rCore switch ch3-rattle
+make -C rCore/os run
+make -C rCore/os run LOG=TRACE
+make -C rCore/os run BASE=2
+make -C rCore/os dual
+make -C rCore/os check
+make -C rCore/os check-bss
+make -C rCore/os check-trap
+```
+
+默认 `CHAPTER=3 TEST=3 BASE=1`。运行与调试时关注以下三个位置。
+
+1. **首次进入用户态。** `os/build.rs` 按名称排列用户镜像，接受 1 至 16 项。它检查每个二进制与 ELF 的入口、可装载段和含 BSS 的内存范围。槽从 `0x80400000` 开始，间隔 `0x20000`。共享内核清零各槽，复制有效镜像，最后执行一次 `fence.i`。全部 16 个现场均初始化，只有有效前缀参与调度。任务 0 经 `__switch`、`__restore` 和 `sret` 首启。
+2. **让出和抢占。** `yield` 和时钟中断走轮转路径。让出任务重新得到执行权后才把用户返回值设为零，抢占保留用户帧。只剩一个任务时允许切回自身。对照两个内核时按任务检查输出与退出，允许跨任务交错和时钟事件次数变化。
+3. **最终退出。** 参考内核在全部应用完成时触发 `All applications completed!`。验证分支保留该 panic，输出诊断信息后通过 SBI 的 SRST 扩展请求关机。检查正常完成时要同时核对最后的消息和此前任务的执行结果，单靠 QEMU 退出码无法区分不同 panic。
+
+`make verify` 输出 `os/target/verification/verified/ch3.mir`。`make check` 使用同一组用户二进制运行两个内核。基础集对照每个应用内的非时钟 Trap 地址和原因序列，扩展集 `BASE=2` 另检查 sleep 和 trace。额外的双任务用例让双方各写一个标志后等待对方，双方均不主动让出，必须经时钟抢占才能继续。边界用例覆盖满表、单任务自切换、错误调用与非法镜像。
+
+独立的 `make check-trap` 在汇编边界观察装载窗口、寄存器、Trap 帧、内核续点和实际 SBI 参数。模型、定理及适用范围见 [C3.1 至 C3.5](03-specs.md)、[S2 唯一执行权](04-system.md)和[系统调用](05-syscalls.md)。
+
+## 第三章回归记录
+
+在 `ch3-rattle` 工作目录运行默认 release 构建和验证。另用独立目录的源码副本运行 `make -C os run MODE=debug`，10 个基础应用也走到预期的完成 panic。部署与证明均使用本机已有的工具和 Cargo 缓存。
+
+| 检查 | 结果 |
+| --- | --- |
+| `make mir` 与 `make dual` | 前端、RV64 构建和正式证明均通过。正式产物为 `verified/ch3.mir`，没有附加公理文件 |
+| `make check RCORE_CHECK_JOBS=8` | 33 个共享 Rust 变异和 5 个平台模型变异全部在指定目标被拒绝。14 个宿主测试通过，含 1,966,082 种调度输入 |
+| QEMU 对照 | 10 个基础应用在关闭日志和 TRACE 下与 `ch3` 对照通过。13 个扩展应用通过。无 yield 抢占、单任务自切换、16 槽满表、非法镜像及错误调用均符合预期 |
+| `make check-bss` | 日志初始化前 385,024 字节 BSS 清零，前后保护区不变 |
+| `make check-trap` | 一次观测中有 10 个镜像、40 次内核现场切换、82 次 write、15 次延后返回的 yield、15 次定时中断、3 次异常和 7 次 exit，最后发出 SRST |
+
+BSS 大小随构建变化。时钟中断次数与总切换次数也会随运行变化。检查按每次中断、切换和恢复的实际关系判定结果。
+
 ## 前两章回归记录
 
 以下结果来自独立克隆的工作区。子模块和外部用户程序取自本机仓库。复用了现有编译器、程序逻辑和 Cargo 缓存。两章均运行了 `make run`、`make check` 和 `make check-bss`，第二章另运行 `make check-trap`。
@@ -111,16 +150,7 @@ make -C rCore/os check-trap
 
 ## 后续章节计划
 
-以下是参考分支的实现要点与候选检查。第 3 至 9 章尚未完成双编译验证。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。第 3 章例如可在切换到 `ch3` 后执行 `make -C rCore/os run CHAPTER=3 TEST=3 BASE=1`。各章实际装入的应用以当次构建为准。
-
-### ch3　多道程序与分时多任务
-
-参考文件　`os/src/loader.rs`、`os/src/task/mod.rs`、`os/src/syscall/mod.rs`
-
-- **变化**　应用同时驻留在按 `0x20000` 分隔的槽。初始化堆、Trap、应用与时钟，任务 0 首启。yield、时钟抢占、退出由任务状态机决定后继，再由汇编交接。保存栈和寄存器的动作独立验证或暂信。
-- **实际语义**　参考实现初始化全部 16 个槽为 Ready，只有前 `num_app` 个参与选择。循环从当前项之后开始，最后可回选自己。计数先于分发，查询自身包含本次调用。trace 的裸地址 volatile 访问留在边界。
-- **验收**　跟踪 yield、定时抢占、退出再调度和按任务计数。若镜像包含 `ch3b_yield0/1/2`，比较每任务顺序与切换合法性。不要固定时钟造成的全局输出交错。无 Ready 时原版以特定的 `All applications completed!` panic 收尾，仅在所有有效任务结束后视为预期。debug 下注意 64 KiB 启动栈与大计数表。
-- **先证明**　C3.1–C3.5。首个跨模块证明建议选调度决策 → 状态提交 → 上下文交接请求。
+以下是第 4 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
 
 ### ch4　Sv39 地址空间
 

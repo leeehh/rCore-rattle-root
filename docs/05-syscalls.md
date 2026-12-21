@@ -36,6 +36,35 @@ RV64 的 `trap_handler` 将原始 `scause` 和保存的现场交给 `Batch::on_t
 - **平台假设**　`os/src/platform/syscall.rs` 负责从用户地址构造切片和解码。真实写入要求范围有效、可读且在调用期间保持稳定，内容为合法 UTF-8。无效编码仍通过 `unwrap` 触发 panic。第二章没有用户地址空间隔离保证。
 - **运行观察**　在 `ch2-rattle` 的 `os/` 下，`make check` 用相同用户镜像对照 `ch2` 与当前内核。默认 7 个应用触发 3 次异常和 65 次 ECALL，其中 61 次 `write`、4 次 `exit`。额外的 124 号调用触发 panic，写入 `0x13333`。`make check-trap` 用 GDB 对比 `trap_handler` 和 `__restore` 处的 34 个寄存器槽，并确认最后一次退出后没有恢复旧现场。
 
+## 第三章的系统调用与恢复
+
+`ch3-rattle` 的 `trap_handler` 在旧任务的内核栈上工作。`platform::task::handle` 记录旧 `current`，选出该任务的计数行，再调用共享的 `kernel::dispatch::on_trap`。原始 `scause = 8` 才走 ECALL 路径，`sepc` 先前进 4 字节。时钟中断和其他异常都保留原 `sepc`，也不记入系统调用次数。
+
+### 计数和分发顺序
+
+`kernel::syscall::syscall` 先调用 `count::record`，再按旧 `a7` 分发。一行共 411 个 `u64`，编号 0 至 410 的调用只给对应单元加一，达到最大值后再加一次回到零。超出范围的调用不写计数表。有效范围内的未知调用也先计数，随后进入错误路径。
+
+| 调用号和参数 | 共享层的可观察效果 | 用户态结果 |
+| --- | --- | --- |
+| 64，`write(fd, addr, len)` | 仅 `fd = 1` 提交输出范围。错误 fd 只发出日志请求。 | 成功返回 `len`。错误 fd 在平台侧 panic。 |
+| 93，`exit(status)` | 按有符号低 32 位报告退出码，设置当前任务的退出位并重新选择。 | 调用者不再恢复。最后一个任务退出时进入完成 panic。 |
+| 124，`yield()` | 轮转时保持任务存活，挂起帧保留旧 `a0`。再次选中该任务后，`trap::resume_yield` 才写回 `a0`。 | 恢复时返回零。只剩本任务时允许自切换。 |
+| 169，`get_time(addr, _)` | 对一次时钟快照计算 `us = ticks / 10`。向 `addr` 写入连续的两个小端 64 位字，分别为 `us / 1000000`、`us % 1000000`。 | 返回零。 |
+| 410，`trace(0, addr, _)` | 读取指定地址的一个字节。 | 返回 0 至 255。 |
+| 410，`trace(1, addr, value)` | 只写 `value` 的低 8 位。 | 返回零。 |
+| 410，`trace(2, id, _)` | 在本任务已更新的计数行上查询。`id = 410` 包含本次调用。 | 返回对应计数，越界返回零。 |
+| 410，其他请求 | 记录调用与日志，保持用户内存不变。 | 返回 `-1` 的 RV64 位表示。 |
+| 其他调用号 | 按上述规则计数，无用户读写请求。 | 平台报告未知调用号并 panic。 |
+
+例如任务 A 和 B 的计数行初始均为零。A 首次执行 `trace(2, 410, 0)` 得到 1。A 让出后 B 首次执行相同查询也得到 1。之后 A 再次查询得到 2。若期间 A 只让出过一次，它执行 `trace(2, 124, 0)` 时得到 1。
+
+### 契约如何连接内存和调度
+
+- **规格。** `verification/specs/Syscall.antt` 的 `recorded` 只更新一个单元。`trap_frame` 描述立即写回的寄存器，`yield_frame` 描述恢复后写回。`syscall_event` 记录请求参数，`write_effect` 给出任意观察地址的写后字节。
+- **组合。** `verification/properties/trap.rt` 的 `count_query` 检查自计数、其他编号与越界，`two_tasks` 使用两个独立可变借用检查两行互不干扰。`trace_read_back` 证明同址写后读，`get_time` 检查秒与微秒可重组为原快照折算的微秒总数，并保持 16 字节范围外的内存。`yield_continuation` 检查让出前后两个写回时刻。何时恢复由 [S2 的切换关系](04-system.md)约束。
+- **返回用户态。** `verification/properties/system.rt` 的 `syscall_return` 串起用户态 ECALL、保存帧、共享分发、内存效果和返回。成功的 `write`、`get_time` 与 `trace` 返回到原 PC 加 4，恢复原用户栈，调度器和时钟不变。
+- **边界。** 部署在 `os/src/platform/task.rs` 选择计数行并在切换前结束借用。`os/src/platform/syscall.rs` 负责真实的用户地址访问。输出要求有效、稳定、可读的 UTF-8 缓冲区，时间写回要求对齐且可写的 `TimeVal`，`trace` 需要可读或可写的单字节。各操作均假定没有与活动内核状态或挂起现场冲突的别名。第三章没有地址空间隔离。
+
 ## 各参考分支的分发表
 
 下表按 `ch2` 至 `ch8` 各自的 `os/src/syscall/mod.rs` 整理。✓ 表示存在分发臂，× 表示已分发但处理函数固定返回 `-1`，— 表示没有分发。符号描述参考内核支持的入口，各项的证明进度见[规格索引](03-specs.md)。仅声明常量而未分发的编号不计入。

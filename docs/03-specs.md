@@ -2,13 +2,14 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格。前两章 7 项已在平台契约下验证，第 3 至 8 章 35 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
+**第 1 至 8 章共 42 项局部规格。前三章 12 项已在平台契约下验证，第 4 至 8 章 30 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
 ```bash
 git -C rCore show ch1-rattle:os/src/kernel/boot.rs
 git -C rCore show ch2-rattle:verification/proofs/Lib.antt
+git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 ```
 
 下文路径相对于对应的 `rCore` 分支。在相应分支的 `os/` 下运行 `make verify` 做正式证明。运行 `make check` 还会执行 `verification/run.py` 中的变异测试，逐项检查错误实现是否在指定目标上被拒绝。
@@ -81,45 +82,47 @@ git -C rCore show ch2-rattle:verification/proofs/Lib.antt
 
 ## ch3　任务与计数
 
-### C3.1　驻留布局 · 组装
+`ch3-rattle` 将共享实现、平台模型和 AnTT 定理分开检查。下面的槽号、栈地址与寄存器都指向同一个单 hart 模型。用户态与内核态的两套现场以及 S2 的有限步归纳见[系统性质](04-system.md)。
 
-[os/src/loader.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/loader.rs)　｜　边界 B、M
+### C3.1　驻留布局 · 已验证
 
-- **前提**　1≤n≤16，各镜像不越槽，基址与范围经检查。
-- **要证**　第 i 个应用从 0x80400000+i×0x20000 开始，各有效应用的存储窗口互不重叠。只陈述布局，不声称用户访问隔离。
-- **反例或边界样例**　把步长写成栈大小，末应用越出保留区。
+`os/src/kernel/loader.rs` · `verification/properties/loader.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/loader.rs) · 边界 B、M、H
 
-### C3.2　循环选择 · 先证
+- **前提**　应用数 `1 ≤ n ≤ 16`，单个镜像长度不超过 `0x20000`。内核、镜像源和连续的用户栈、内核栈位于 `0x80400000` 之前。平台提供互不冲突的可读源与独占可写的目标。
+- **已证**　`loader::entry(i)` 等于 `0x80400000 + i × 0x20000`，各槽互不重叠，末端不超过 `0x80600000`。`load_all` 只安装有效前缀，复制镜像、清零尾部、保持窗口外字节，最后请求一次 `fence.i`。`context::initial` 建立用户入口、独立的栈顶和以 `__restore` 为返回地址的内核现场。`populate` 逐槽初始化并证明整张表满足 `BankOk`。
+- **反例与边界**　任取任务、槽内偏移和源字节，`resident` 区分镜像前缀和补零区。部署额外检查 ELF 含 BSS 的装载范围。物理窗口分开无法阻止用户程序写入其他任务的内存。
 
-[os/src/task/mod.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/task/mod.rs)　｜　边界 S
+### C3.2　循环选择 · 已验证
 
-- **前提**　0<n≤16，current<n，已完成当前任务的状态变更。
-- **要证**　在 k=1…n 中找最小 k 使 (current+k) mod n 为 Ready，无此 k 当且仅当返回 None。不得选择有效域外的槽。
-- **反例或边界样例**　只有自身 Ready、末尾回绕、全 Exited、无效槽为 Ready。
+`os/src/kernel/task.rs` · `verification/properties/scheduler.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/task/mod.rs) · 边界 S
 
-### C3.3　让出与退出 · 组装
+- **前提**　任务数 `1 ≤ total ≤ 16`，当前编号在有效范围内。选择前已按本次调度原因更新退出位。
+- **已证**　`Scheduler::find_next` 从距离 1 扫描到 `total`，选择第一个未退出的有效任务。`First` 约束所有更近的槽均已退出。`nearest` 和 `self_only` 说明只有当前任务独自存活时才能回选自己。结果为 `DONE = 16` 当且仅当所有有效任务均已退出。
+- **反例与边界**　`wrap` 检查任务 0 退出后，任务 2 跳过它回到 1。物理表中其余槽的退出位即使为零也不会入选。`only_task` 先检查自切换，再检查最后一次退出。
 
-[os/src/task/mod.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/task/mod.rs)　｜　边界 S、H
+### C3.3　让出与退出 · 已验证
 
-- **前提**　切换前恰一个有效 Running，切换期间无交错修改。
-- **要证**　让出变 Ready，退出变 Exited。选中者才变 Running 且与 current 一致。无候选时进入完成路径。切换时不保留内部动态借用。
-- **反例或边界样例**　退出者重新入选。借用跨越 __switch。
+`os/src/kernel/dispatch.rs` · `verification/proofs/Machine.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/task/mod.rs) · 边界 S、H、M
 
-### C3.4　trace 计数 · 先证
+- **前提**　单 hart、无嵌套干扰，任务正在运行。初始现场表由 `populate` 建立，后续内核执行遵守同一任务的栈边界。ECALL 的 `sepc + 4` 可表示。
+- **已证**　`dispatch::on_trap` 对让出、时钟抢占保留当前任务，对退出或指定异常标记退出。`Handoff` 先保存旧任务再加载新任务。任意有限合法切换后，活动现场唯一属于新 `current`，已退出任务不能再次恢复。让出任务在恢复后才把 `a0` 写成零。
+- **反例与边界**　同槽切换取回刚保存的值。其间其他任务可多次切换，只要没有覆盖挂起槽，再选中时即恢复原来的 14 个字。无候选时进入完成路径，部署保留原版 panic。真实栈展开和借用释放仍由平台负责。
 
-[os/src/syscall/mod.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/syscall/mod.rs)　｜　边界 S
+### C3.4　trace 计数 · 已验证
 
-- **前提**　合法任务，计数未溢出，编号空间 0…410。
-- **要证**　先记本次再分发，只更新当前任务对应单元。trace 请求 2 查询 410 包含当前调用。越界查询返回 0，未知分发另行处理。
-- **反例或边界样例**　同号在两个任务间串账。查询后才加一。
+`os/src/kernel/syscall/count.rs` · `verification/properties/trap.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/syscall/mod.rs) · 边界 S、M
 
-### C3.5　时钟与抢占请求 · 组装
+- **前提**　平台为当前任务独占提供一行 411 个 `u64` 计数器和空的事件记录。读写用户字节须满足地址权限和无冲突别名条件。
+- **已证**　每次用户 ECALL 在分发前给当前行中对应的有效编号加一，溢出时回绕。其他编号保持原值。`trace(2, 410, 0)` 包含本次查询，查询编号大于 410 返回零。读写请求按单字节处理，非法请求返回 `-1`。
+- **反例与边界**　`two_tasks` 在两个独立的计数行上检查同号查询。`trace_read_back` 检查无中间写入时可以读回先前写入的低 8 位。部署按旧 `current` 选行，用户裸地址的有效性由调用者保证。
 
-[os/src/timer.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/timer.rs)　｜　边界 H、S
+### C3.5　时钟与抢占请求 · 已验证
 
-- **前提**　时钟频率为正，算术可表示，时钟快照给定。
-- **要证**　下一触发点是快照加 CLOCK_FREQ 整除 100。时钟事件经原版 Trap 触发重设和让出。只证请求顺序，不给物理延迟上界。
-- **反例或边界样例**　重复设为当前时刻、漏发下一次请求。
+`os/src/kernel/timer.rs` · `verification/properties/timer.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/timer.rs) · 边界 H、S、I
+
+- **前提**　平台委托 S 态时钟中断。周期为正，模型按给定快照推进时间，每次推进均需在 64 位范围内。QEMU virt 使用 10 MHz 时基和 100 Hz 调度周期。
+- **已证**　启动开启 STIE 并设定首个期限。到期后请求挂起，U 态可接收，S 态另受 SIE 控制。处理时钟中断时先按新快照加周期重新设定期限并清除挂起请求，再轮转调度。时钟中断保持用户帧和系统调用计数。
+- **反例与边界**　`deferred` 区分到期与允许投递。`scause = 5` 和 `2^63 + 5` 走不同路径。超出计数范围的期限饱和到 `u64::MAX`。实际 SBI 效果、中断延迟及调度公平性均依赖环境。
 
 ## ch4　页帧、映射与权限
 

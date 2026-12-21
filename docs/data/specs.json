@@ -190,15 +190,29 @@
       "title": "驻留布局",
       "anchor": "os/src/loader.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/loader.rs",
-      "precondition": "1≤n≤16，各镜像不越槽，基址与范围经检查",
-      "claim": "第 i 个应用从 0x80400000+i×0x20000 开始，各有效应用的存储窗口互不重叠。只陈述布局，不声称用户访问隔离",
-      "negative_or_edge_case": "把步长写成栈大小，末应用越出保留区",
+      "precondition": "应用数 1 ≤ n ≤ 16，单个镜像长度不超过 0x20000。内核、镜像源和连续的用户栈、内核栈位于 0x80400000 之前。平台提供互不冲突的可读源与独占可写的目标。",
+      "claim": "loader::entry(i) 等于 0x80400000 + i × 0x20000，各槽互不重叠，末端不超过 0x80600000。load_all 只安装有效前缀，复制镜像、清零尾部、保持窗口外字节，最后请求一次 fence.i。context::initial 建立用户入口、独立的栈顶和以 __restore 为返回地址的内核现场。populate 逐槽初始化并证明整张表满足 BankOk。",
+      "negative_or_edge_case": "任取任务、槽内偏移和源字节，resident 区分镜像前缀和补零区。部署额外检查 ELF 含 BSS 的装载范围。物理窗口分开无法阻止用户程序写入其他任务的内存。",
       "boundaries": [
         "B",
-        "M"
+        "M",
+        "H"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch3-rattle:os/src/kernel/loader.rs",
+        "ch3-rattle:verification/properties/loader.rt",
+        "ch3-rattle:os/src/kernel/context.rs",
+        "ch3-rattle:os/src/kernel/boot.rs",
+        "ch3-rattle:os/src/hal/loader.rs",
+        "ch3-rattle:verification/platform/loader.rt",
+        "ch3-rattle:verification/platform/switch.rt",
+        "ch3-rattle:verification/proofs/Invariants.antt",
+        "ch3-rattle:os/build.rs",
+        "ch3-rattle:verification/properties/scheduler.rt",
+        "ch3-rattle:verification/proofs/Lib.antt",
+        "ch3-rattle:verification/proofs/Scheduler.antt"
+      ]
     },
     {
       "id": "C3.2",
@@ -207,14 +221,20 @@
       "title": "循环选择",
       "anchor": "os/src/task/mod.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/task/mod.rs",
-      "precondition": "0<n≤16，current<n，已完成当前任务的状态变更",
-      "claim": "在 k=1…n 中找最小 k 使 (current+k) mod n 为 Ready，无此 k 当且仅当返回 None。不得选择有效域外的槽",
-      "negative_or_edge_case": "只有自身 Ready、末尾回绕、全 Exited、无效槽为 Ready",
+      "precondition": "任务数 1 ≤ total ≤ 16，当前编号在有效范围内。选择前已按本次调度原因更新退出位。",
+      "claim": "Scheduler::find_next 从距离 1 扫描到 total，选择第一个未退出的有效任务。First 约束所有更近的槽均已退出。nearest 和 self_only 说明只有当前任务独自存活时才能回选自己。结果为 DONE = 16 当且仅当所有有效任务均已退出。",
+      "negative_or_edge_case": "wrap 检查任务 0 退出后，任务 2 跳过它回到 1。物理表中其余槽的退出位即使为零也不会入选。only_task 先检查自切换，再检查最后一次退出。",
       "boundaries": [
         "S"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch3-rattle:os/src/kernel/task.rs",
+        "ch3-rattle:verification/properties/scheduler.rt",
+        "ch3-rattle:verification/specs/Scheduler.antt",
+        "ch3-rattle:verification/proofs/Invariants.antt",
+        "ch3-rattle:verification/proofs/Scheduler.antt"
+      ]
     },
     {
       "id": "C3.3",
@@ -223,15 +243,31 @@
       "title": "让出与退出",
       "anchor": "os/src/task/mod.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/task/mod.rs",
-      "precondition": "切换前恰一个有效 Running，切换期间无交错修改",
-      "claim": "让出变 Ready，退出变 Exited。选中者才变 Running 且与 current 一致。无候选时进入完成路径。切换时不保留内部动态借用",
-      "negative_or_edge_case": "退出者重新入选。借用跨越 __switch",
+      "precondition": "单 hart、无嵌套干扰，任务正在运行。初始现场表由 populate 建立，后续内核执行遵守同一任务的栈边界。ECALL 的 sepc + 4 可表示。",
+      "claim": "dispatch::on_trap 对让出、时钟抢占保留当前任务，对退出或指定异常标记退出。Handoff 先保存旧任务再加载新任务。任意有限合法切换后，活动现场唯一属于新 current，已退出任务不能再次恢复。让出任务在恢复后才把 a0 写成零。",
+      "negative_or_edge_case": "同槽切换取回刚保存的值。其间其他任务可多次切换，只要没有覆盖挂起槽，再选中时即恢复原来的 14 个字。无候选时进入完成路径，部署保留原版 panic。真实栈展开和借用释放仍由平台负责。",
       "boundaries": [
         "S",
-        "H"
+        "H",
+        "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch3-rattle:os/src/kernel/dispatch.rs",
+        "ch3-rattle:verification/proofs/Machine.antt",
+        "ch3-rattle:os/src/kernel/task.rs",
+        "ch3-rattle:os/src/kernel/trap/mod.rs",
+        "ch3-rattle:os/src/platform/task.rs",
+        "ch3-rattle:verification/platform/switch.rt",
+        "ch3-rattle:verification/specs/Machine.antt",
+        "ch3-rattle:verification/specs/Scheduler.antt",
+        "ch3-rattle:verification/proofs/Scheduler.antt",
+        "ch3-rattle:verification/properties/scheduler.rt",
+        "ch3-rattle:verification/properties/trap.rt",
+        "ch3-rattle:verification/properties/system.rt",
+        "ch3-rattle:verification/properties/machine.rt",
+        "ch3-rattle:verification/platform/trap.rt"
+      ]
     },
     {
       "id": "C3.4",
@@ -240,14 +276,24 @@
       "title": "trace 计数",
       "anchor": "os/src/syscall/mod.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/syscall/mod.rs",
-      "precondition": "合法任务，计数未溢出，编号空间 0…410",
-      "claim": "先记本次再分发，只更新当前任务对应单元。trace 请求 2 查询 410 包含当前调用。越界查询返回 0，未知分发另行处理",
-      "negative_or_edge_case": "同号在两个任务间串账。查询后才加一",
+      "precondition": "平台为当前任务独占提供一行 411 个 u64 计数器和空的事件记录。读写用户字节须满足地址权限和无冲突别名条件。",
+      "claim": "每次用户 ECALL 在分发前给当前行中对应的有效编号加一，溢出时回绕。其他编号保持原值。trace(2, 410, 0) 包含本次查询，查询编号大于 410 返回零。读写请求按单字节处理，非法请求返回 -1。",
+      "negative_or_edge_case": "two_tasks 在两个独立的计数行上检查同号查询。trace_read_back 检查无中间写入时可以读回先前写入的低 8 位。部署按旧 current 选行，用户裸地址的有效性由调用者保证。",
       "boundaries": [
-        "S"
+        "S",
+        "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch3-rattle:os/src/kernel/syscall/count.rs",
+        "ch3-rattle:verification/properties/trap.rt",
+        "ch3-rattle:os/src/kernel/syscall/mod.rs",
+        "ch3-rattle:os/src/kernel/syscall/process.rs",
+        "ch3-rattle:os/src/hal/syscall.rs",
+        "ch3-rattle:verification/platform/syscall.rt",
+        "ch3-rattle:verification/specs/Syscall.antt",
+        "ch3-rattle:verification/properties/system.rt"
+      ]
     },
     {
       "id": "C3.5",
@@ -256,15 +302,26 @@
       "title": "时钟与抢占请求",
       "anchor": "os/src/timer.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/ff7c51b96973ff36cb5c34a8008e3a2c88137f50/os/src/timer.rs",
-      "precondition": "时钟频率为正，算术可表示，时钟快照给定",
-      "claim": "下一触发点是快照加 CLOCK_FREQ 整除 100。时钟事件经原版 Trap 触发重设和让出。只证请求顺序，不给物理延迟上界",
-      "negative_or_edge_case": "重复设为当前时刻、漏发下一次请求",
+      "precondition": "平台委托 S 态时钟中断。周期为正，模型按给定快照推进时间，每次推进均需在 64 位范围内。QEMU virt 使用 10 MHz 时基和 100 Hz 调度周期。",
+      "claim": "启动开启 STIE 并设定首个期限。到期后请求挂起，U 态可接收，S 态另受 SIE 控制。处理时钟中断时先按新快照加周期重新设定期限并清除挂起请求，再轮转调度。时钟中断保持用户帧和系统调用计数。",
+      "negative_or_edge_case": "deferred 区分到期与允许投递。scause = 5 和 2^63 + 5 走不同路径。超出计数范围的期限饱和到 u64::MAX。实际 SBI 效果、中断延迟及调度公平性均依赖环境。",
       "boundaries": [
         "H",
-        "S"
+        "S",
+        "I"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch3-rattle:os/src/kernel/timer.rs",
+        "ch3-rattle:verification/properties/timer.rt",
+        "ch3-rattle:os/src/hal/timer.rs",
+        "ch3-rattle:os/src/kernel/dispatch.rs",
+        "ch3-rattle:os/src/kernel/trap/mod.rs",
+        "ch3-rattle:verification/platform/timer.rt",
+        "ch3-rattle:verification/platform/csr.rt",
+        "ch3-rattle:verification/properties/trap.rt",
+        "ch3-rattle:verification/properties/system.rt"
+      ]
     },
     {
       "id": "C4.1",
@@ -798,8 +855,26 @@
         "C3.4",
         "C3.5"
       ],
-      "scope": "单核与切换协议。无条件活性不在范围内。",
-      "status": "planned"
+      "scope": "通过共享构造器逐槽证明初始现场表合法。在单 hart 和同一内核栈的执行约束下，对任意有限合法调度与交接序列证明活动现场唯一属于被选中且未退出的有效任务。已退出任务不会再次恢复。模型覆盖 Trap 保存恢复、内核续点、时钟与抢占。未证明实际汇编等价性、完整硬件轨迹、隔离或公平调度。",
+      "status": "partial",
+      "evidence": [
+        "ch3-rattle:os/src/kernel/dispatch.rs",
+        "ch3-rattle:os/src/kernel/task.rs",
+        "ch3-rattle:verification/specs/Scheduler.antt",
+        "ch3-rattle:verification/specs/Machine.antt",
+        "ch3-rattle:verification/proofs/Scheduler.antt",
+        "ch3-rattle:verification/proofs/Machine.antt",
+        "ch3-rattle:verification/properties/scheduler.rt",
+        "ch3-rattle:verification/properties/machine.rt",
+        "ch3-rattle:verification/platform/cpu.rt",
+        "ch3-rattle:verification/platform/csr.rt",
+        "ch3-rattle:verification/platform/trap.rt",
+        "ch3-rattle:verification/platform/switch.rt",
+        "ch3-rattle:verification/properties/timer.rt",
+        "ch3-rattle:verification/properties/system.rt",
+        "ch3-rattle:verification/proofs/Invariants.antt",
+        "ch3-rattle:verification/proofs/Lib.antt"
+      ]
     },
     {
       "id": "S3",
