@@ -1,0 +1,7 @@
+# Local editor configuration
+/.vscode/
+/.idea/
+
+# Python helpers
+__pycache__/
+*.py[cod]

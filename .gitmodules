@@ -1,0 +1,6 @@
+[submodule "rattle"]
+	path = rattle
+	url = https://github.com/anthropics/rattle.git
+[submodule "rCore"]
+	path = rCore
+	url = https://github.com/leeehh/rCore-rattle.git
