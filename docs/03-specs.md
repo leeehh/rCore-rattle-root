@@ -2,7 +2,7 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格。前三章 12 项已在平台契约下验证，第 4 至 8 章 30 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
+**第 1 至 8 章共 42 项局部规格。前四章 19 项已在平台契约下验证，第 5 至 8 章 23 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
@@ -126,61 +126,63 @@ git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 
 ## ch4　页帧、映射与权限
 
-### C4.1　Sv39 地址分解 · 先证
+本章在 `ch4-rattle` 上验证。系统性质及平台假设见[第四章模型与证明](07-ch4-design.md)。
 
-[os/src/mm/address.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/address.rs)　｜　边界 M
+### C4.1　Sv39 地址分解 · 已验证
 
-- **前提**　64 位输入，4 KiB 页，明确高位符号扩展与位宽。
-- **要证**　规范地址的页号、三级 9 位索引和 12 位偏移重组后等于原值。非规范输入在用户访问检查处拒绝。
-- **反例或边界样例**　错用低位掩码接受非规范高位，或交换两级索引。
+`os/src/kernel/mm/walk.rs` · `verification/specs/Walk.antt` · `verification/properties/walk.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/address.rs) · 边界 M
 
-### C4.2　物理帧分配与归还 · 先证
+- **前提**　64 位地址，Sv39 三级页表，4 KiB 页。
+- **已证**　规范地址经三级 9 位索引、12 位偏移和符号扩展重组后等于原值。用户翻译拒绝非规范地址。
+- **反例与边界**　高半区、零、页尾、非规范高位、交换两级索引。
 
-[os/src/mm/frame_allocator.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/frame_allocator.rs)　｜　边界 M
+### C4.2　物理帧分配与归还 · 已验证
 
-- **前提**　初始化区间 [lo,hi)，回收栈无重项，归还方持唯一有效凭证。
-- **要证**　先弹最近回收帧，栈空则从游标取新帧，全部用尽才返回 None。成功交付一份凭证，归还消耗该凭证。包装层清零单独证明。
-- **反例或边界样例**　二次归还，低于 lo 的伪帧，回收优先级颠倒。
+`os/src/kernel/mm/frames.rs` · `verification/proofs/Frames.antt` · `verification/properties/frames.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/frame_allocator.rs) · 边界 M
 
-### C4.3　访问资格 · 先证
+- **前提**　分配区间有界，游标在区间内，回收栈合法且无重复，归还满足在用条件。
+- **已证**　优先复用回收栈顶，栈空才推进游标，耗尽可判定。交付前清零 4096 字节。对有限分配与归还路径，not_reissued 排除在用帧未经归还被二次发放。
+- **反例与边界**　重复归还、越界帧、错误的分配优先级。实际容器与析构遵守 HAL 契约是前提。
 
-[os/src/mm/page_table.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/page_table.rs)　｜　边界 M
+### C4.3　访问资格 · 已验证
 
-- **前提**　给定稳定页表与访问所需位，遍历的中间页可读。
-- **要证**　translate_user 成功需规范地址、可达叶槽、V、U、全部请求位。结果由 PPN 加原页内偏移构成。普通 translate 返回 Some 不承诺 V。
-- **反例或边界样例**　有中间页但叶项已清空。只读页请求 W。最后一字节。
+`os/src/kernel/mm/walk.rs` · `os/src/kernel/mm/pte.rs` · `verification/specs/Walk.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/page_table.rs) · 边界 M
 
-### C4.4　匿名映射与部分失败 · 组装
+- **前提**　观察期间页表稳定，中间表项指向可读表页，读表遵守 HAL 契约。
+- **已证**　逐级查询区分可达槽和有效叶项。translate_user 检查规范地址、V、U 和全部请求位，成功时保留页内偏移。另证 PTE 编码、禁止覆盖和清叶，以及硬件叶项判定。
+- **反例与边界**　可达空槽、只读页请求写。W=1 且 R=0 可以通过软件写位检查，硬件叶项判定拒绝。
 
-[os/src/mm/memory_set.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/memory_set.rs)　｜　边界 M
+### C4.4　匿名映射与部分失败 · 已验证
 
-- **前提**　调用者检查对齐、权限、加法溢出及冲突，区间合法。
-- **要证**　入参拒绝与中途失败分开。成功建立全区间、权限和数据帧。push 分配失败仍加入段记录，保存已装前缀并追踪未装入的已分配帧与中间页。
-- **反例或边界样例**　在第 2 页或创建中间表时耗尽，禁止用失败不变掩盖残留。
+`os/src/kernel/mm/frames.rs` · `os/src/hal/frames.rs` · `verification/properties/frames.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/memory_set.rs) · 边界 M
 
-### C4.5　撤销与堆边界 · 组装
+- **前提**　逐页安装从空闲游标开始，页表与分配适配器满足 Pages 和 LeafView 契约。
+- **已证**　检查对齐、权限、加法、规范地址与特权页边界。预检发现冲突时保持原状态。发布返回首个未装页号，已装前缀具有请求标志和 V，给出中间表页数上界及部分段的记录范围。
+- **反例与边界**　第二页或中间表分配失败时可能已有映射和未发布的数据帧。失败不会自动回滚。
 
-[os/src/task/task.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/task/task.rs)　｜　边界 M、H
+### C4.5　撤销与堆边界 · 已验证
 
-- **前提**　区分零长请求，有效匹配段与普通堆区分开，变化量可表示。
-- **要证**　munmap 按整段匹配，覆盖页齐全且段匹配才成功。sbrk 成功返回旧 break，保持下界并按原版增减页。失败单列内部副作用。
-- **反例或边界样例**　跨两个段但全部页有效，缩至下界以下，页内微调。
+`os/src/kernel/mm/frames.rs` · `verification/specs/Frames.antt` · `verification/properties/frames.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/task/task.rs) · 边界 M、H
 
-### C4.6　跨页用户缓冲 · 组装
+- **前提**　段元数据与持帧记录由平台提供。堆位于低半区，增量来自有符号 32 位参数。
+- **已证**　非空撤销要求匹配完整匿名段且各页有效。先清叶再释放，缺页拒绝时保持原状态。sbrk 检查上下界并按向上取整的页界调整，成功报告旧 break，失败不提交新 break。
+- **反例与边界**　跨段撤销、堆底以下、同页微调、增长冲突。部分扩展失败可能保留已装页。
 
-[os/src/mm/page_table.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/page_table.rs)　｜　边界 M
+### C4.6　跨页用户缓冲 · 已验证
 
-- **前提**　范围不回绕，各页已验证，映射稳定，返回可写切片时物理范围互斥且无别名。
-- **要证**　每段不越页，顺序拼接恰覆盖请求字节，不假定物理相邻。sys_trace 读写另核对 R/W。未检查路径保留调用者义务。
-- **反例或边界样例**　两虚页映到同一物理区域，末页无权限，跨 4095/4096。
+`os/src/kernel/mm/walk.rs` · `os/src/kernel/syscall.rs` · `verification/properties/walk.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/page_table.rs) · 边界 M
 
-### C4.7　ELF 到新地址空间 · 组装
+- **前提**　映射稳定，物理读写遵守观察地址契约，输出各片段符合 UTF-8 要求。
+- **已证**　trace 按权限访问一个字节。get_time 先检查全部目标页，拒绝时用户字节不变，成功按页写入 16 字节。write 先预检可读性，再按页输出。分发前更新调用计数。
+- **反例与边界**　从页内偏移 4090 分为 6 和 10 字节，物理帧可以不相邻。末页只读、地址溢出、最后一字节。
 
-[os/src/mm/memory_set.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/memory_set.rs)　｜　边界 M、B、H
+### C4.7　ELF 到新地址空间 · 已验证
 
-- **前提**　合法且符合原装载器限制的 ELF，资源充分，段布局与入口适配。
-- **要证**　每个加载段的可见数据与文件一致，未填充范围按零页处理。用户栈与保护页分开，Trap 上下文和跳板不得向 U 模式交出特权写权限。
-- **反例或边界样例**　可写跳板、BSS 残留、段末页越界，入口落在非执行页。
+`os/src/kernel/mm/elf.rs` · `verification/specs/Elf.antt` · `verification/properties/elf.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/memory_set.rs) · 边界 M、B、H
+
+- **前提**　平台提供正确的 ELF 段元数据与文件字节，按序处理加载段，分配成功。
+- **已证**　检查段的对齐、顺序、长度、可执行入口覆盖，计算 U/R/W/X。逐页复制文件内容并将余下字节置零。栈前留一页间隔，栈占两页。恢复前另检查跳板与 Trap 页。
+- **反例与边界**　段重叠、文件越界、不可执行入口、页尾残留、错误的特权页权限。原始 ELF 解析与容器操作仍在平台侧。
 
 ## ch5　进程与调度
 

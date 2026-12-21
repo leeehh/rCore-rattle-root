@@ -330,14 +330,18 @@
       "title": "Sv39 地址分解",
       "anchor": "os/src/mm/address.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/address.rs",
-      "precondition": "64 位输入，4 KiB 页，明确高位符号扩展与位宽",
-      "claim": "规范地址的页号、三级 9 位索引和 12 位偏移重组后等于原值。非规范输入在用户访问检查处拒绝",
-      "negative_or_edge_case": "错用低位掩码接受非规范高位，或交换两级索引",
+      "precondition": "64 位地址，Sv39 三级页表，4 KiB 页",
+      "claim": "规范地址经三级 9 位索引、12 位偏移和符号扩展重组后等于原值。用户翻译拒绝非规范地址",
+      "negative_or_edge_case": "高半区、零、页尾、非规范高位、交换两级索引",
       "boundaries": [
         "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/walk.rs",
+        "ch4-rattle:verification/specs/Walk.antt",
+        "ch4-rattle:verification/properties/walk.rt"
+      ]
     },
     {
       "id": "C4.2",
@@ -346,14 +350,18 @@
       "title": "物理帧分配与归还",
       "anchor": "os/src/mm/frame_allocator.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/frame_allocator.rs",
-      "precondition": "初始化区间 [lo,hi)，回收栈无重项，归还方持唯一有效凭证",
-      "claim": "先弹最近回收帧，栈空则从游标取新帧，全部用尽才返回 None。成功交付一份凭证，归还消耗该凭证。包装层清零单独证明",
-      "negative_or_edge_case": "二次归还，低于 lo 的伪帧，回收优先级颠倒",
+      "precondition": "分配区间有界，游标在区间内，回收栈合法且无重复，归还满足在用条件",
+      "claim": "优先复用回收栈顶，栈空才推进游标，耗尽可判定。交付前清零 4096 字节。对有限分配与归还路径，not_reissued 排除在用帧未经归还被二次发放",
+      "negative_or_edge_case": "重复归还、越界帧、错误的分配优先级。实际容器与析构遵守 HAL 契约是前提",
       "boundaries": [
         "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/frames.rs",
+        "ch4-rattle:verification/proofs/Frames.antt",
+        "ch4-rattle:verification/properties/frames.rt"
+      ]
     },
     {
       "id": "C4.3",
@@ -362,14 +370,19 @@
       "title": "访问资格",
       "anchor": "os/src/mm/page_table.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/page_table.rs",
-      "precondition": "给定稳定页表与访问所需位，遍历的中间页可读",
-      "claim": "translate_user 成功需规范地址、可达叶槽、V、U、全部请求位。结果由 PPN 加原页内偏移构成。普通 translate 返回 Some 不承诺 V",
-      "negative_or_edge_case": "有中间页但叶项已清空。只读页请求 W。最后一字节",
+      "precondition": "观察期间页表稳定，中间表项指向可读表页，读表遵守 HAL 契约",
+      "claim": "逐级查询区分可达槽和有效叶项。translate_user 检查规范地址、V、U 和全部请求位，成功时保留页内偏移。另证 PTE 编码、禁止覆盖和清叶，以及硬件叶项判定",
+      "negative_or_edge_case": "可达空槽、只读页请求写。W=1 且 R=0 可以通过软件写位检查，硬件叶项判定拒绝",
       "boundaries": [
         "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/walk.rs",
+        "ch4-rattle:os/src/kernel/mm/pte.rs",
+        "ch4-rattle:verification/specs/Walk.antt",
+        "ch4-rattle:verification/properties/walk.rt"
+      ]
     },
     {
       "id": "C4.4",
@@ -378,14 +391,19 @@
       "title": "匿名映射与部分失败",
       "anchor": "os/src/mm/memory_set.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/memory_set.rs",
-      "precondition": "调用者检查对齐、权限、加法溢出及冲突，区间合法",
-      "claim": "入参拒绝与中途失败分开。成功建立全区间、权限和数据帧。push 分配失败仍加入段记录，保存已装前缀并追踪未装入的已分配帧与中间页",
-      "negative_or_edge_case": "在第 2 页或创建中间表时耗尽，禁止用失败不变掩盖残留",
+      "precondition": "逐页安装从空闲游标开始，页表与分配适配器满足 Pages 和 LeafView 契约",
+      "claim": "检查对齐、权限、加法、规范地址与特权页边界。预检发现冲突时保持原状态。发布返回首个未装页号，已装前缀具有请求标志和 V，给出中间表页数上界及部分段的记录范围",
+      "negative_or_edge_case": "第二页或中间表分配失败时可能已有映射和未发布的数据帧。失败不会自动回滚",
       "boundaries": [
         "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/frames.rs",
+        "ch4-rattle:os/src/hal/frames.rs",
+        "ch4-rattle:verification/properties/frames.rt",
+        "ch4-rattle:verification/proofs/Invariants.antt"
+      ]
     },
     {
       "id": "C4.5",
@@ -394,15 +412,19 @@
       "title": "撤销与堆边界",
       "anchor": "os/src/task/task.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/task/task.rs",
-      "precondition": "区分零长请求，有效匹配段与普通堆区分开，变化量可表示",
-      "claim": "munmap 按整段匹配，覆盖页齐全且段匹配才成功。sbrk 成功返回旧 break，保持下界并按原版增减页。失败单列内部副作用",
-      "negative_or_edge_case": "跨两个段但全部页有效，缩至下界以下，页内微调",
+      "precondition": "段元数据与持帧记录由平台提供。堆位于低半区，增量来自有符号 32 位参数",
+      "claim": "非空撤销要求匹配完整匿名段且各页有效。先清叶再释放，缺页拒绝时保持原状态。sbrk 检查上下界并按向上取整的页界调整，成功报告旧 break，失败不提交新 break",
+      "negative_or_edge_case": "跨段撤销、堆底以下、同页微调、增长冲突。部分扩展失败可能保留已装页",
       "boundaries": [
         "M",
         "H"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/frames.rs",
+        "ch4-rattle:verification/specs/Frames.antt",
+        "ch4-rattle:verification/properties/frames.rt"
+      ]
     },
     {
       "id": "C4.6",
@@ -411,14 +433,20 @@
       "title": "跨页用户缓冲",
       "anchor": "os/src/mm/page_table.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/page_table.rs",
-      "precondition": "范围不回绕，各页已验证，映射稳定，返回可写切片时物理范围互斥且无别名",
-      "claim": "每段不越页，顺序拼接恰覆盖请求字节，不假定物理相邻。sys_trace 读写另核对 R/W。未检查路径保留调用者义务",
-      "negative_or_edge_case": "两虚页映到同一物理区域，末页无权限，跨 4095/4096",
+      "precondition": "映射稳定，物理读写遵守观察地址契约，输出各片段符合 UTF-8 要求",
+      "claim": "trace 按权限访问一个字节。get_time 先检查全部目标页，拒绝时用户字节不变，成功按页写入 16 字节。write 先预检可读性，再按页输出。分发前更新调用计数",
+      "negative_or_edge_case": "从页内偏移 4090 分为 6 和 10 字节，物理帧可以不相邻。末页只读、地址溢出、最后一字节",
       "boundaries": [
         "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/walk.rs",
+        "ch4-rattle:os/src/kernel/syscall.rs",
+        "ch4-rattle:verification/properties/walk.rt",
+        "ch4-rattle:verification/properties/syscall.rt",
+        "ch4-rattle:verification/rv64_buffer.rs"
+      ]
     },
     {
       "id": "C4.7",
@@ -427,16 +455,21 @@
       "title": "ELF 到新地址空间",
       "anchor": "os/src/mm/memory_set.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/a76f106153b95fd7c0ad85f1e6b9f2da0472b104/os/src/mm/memory_set.rs",
-      "precondition": "合法且符合原装载器限制的 ELF，资源充分，段布局与入口适配",
-      "claim": "每个加载段的可见数据与文件一致，未填充范围按零页处理。用户栈与保护页分开，Trap 上下文和跳板不得向 U 模式交出特权写权限",
-      "negative_or_edge_case": "可写跳板、BSS 残留、段末页越界，入口落在非执行页",
+      "precondition": "平台提供正确的 ELF 段元数据与文件字节，按序处理加载段，分配成功",
+      "claim": "检查段的对齐、顺序、长度、可执行入口覆盖，计算 U/R/W/X。逐页复制文件内容并将余下字节置零。栈前留一页间隔，栈占两页。恢复前另检查跳板与 Trap 页",
+      "negative_or_edge_case": "段重叠、文件越界、不可执行入口、页尾残留、错误的特权页权限。原始 ELF 解析与容器操作仍在平台侧",
       "boundaries": [
         "M",
         "B",
         "H"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch4-rattle:os/src/kernel/mm/elf.rs",
+        "ch4-rattle:verification/specs/Elf.antt",
+        "ch4-rattle:verification/properties/elf.rt",
+        "ch4-rattle:verification/properties/switch.rt"
+      ]
     },
     {
       "id": "C5.1",
@@ -855,7 +888,7 @@
         "C3.4",
         "C3.5"
       ],
-      "scope": "通过共享构造器逐槽证明初始现场表合法。在单 hart 和同一内核栈的执行约束下，对任意有限合法调度与交接序列证明活动现场唯一属于被选中且未退出的有效任务。已退出任务不会再次恢复。模型覆盖 Trap 保存恢复、内核续点、时钟与抢占。未证明实际汇编等价性、完整硬件轨迹、隔离或公平调度。",
+      "scope": "第三章在单 hart 的有限合法交接中验证活动现场唯一归属和已退出任务不能恢复。第四章在 Protected、内核续点和切换契约下，把执行者与内核栈、同步后的用户根及私有 Trap 页联系起来。未证明真实汇编等价或调度公平性。",
       "status": "partial",
       "evidence": [
         "ch3-rattle:os/src/kernel/dispatch.rs",
@@ -873,7 +906,11 @@
         "ch3-rattle:verification/properties/timer.rt",
         "ch3-rattle:verification/properties/system.rt",
         "ch3-rattle:verification/proofs/Invariants.antt",
-        "ch3-rattle:verification/proofs/Lib.antt"
+        "ch3-rattle:verification/proofs/Lib.antt",
+        "ch4-rattle:os/src/kernel/task.rs",
+        "ch4-rattle:verification/specs/Switch.antt",
+        "ch4-rattle:verification/proofs/Switch.antt",
+        "ch4-rattle:verification/properties/switch.rt"
       ]
     },
     {
@@ -889,8 +926,14 @@
         "C4.7",
         "C5.6"
       ],
-      "scope": "同章重新实例化。须排除冲突别名和残留映射。",
-      "status": "planned"
+      "scope": "第四章在初始保留帧、合法 VmSteps、Protected、Represents 和切换同步前提下证明用户有效映射的唯一归属，成功的用户访问指向当前未退出任务的帧且保留偏移，并排除初态特权帧。内核代查另证。实际适配器精化和第五章进程复制、替换与回收尚未覆盖。",
+      "status": "partial",
+      "evidence": [
+        "ch4-rattle:verification/specs/Vm.antt",
+        "ch4-rattle:verification/proofs/Vm.antt",
+        "ch4-rattle:verification/proofs/Isolation.antt",
+        "ch4-rattle:verification/properties/walk.rt"
+      ]
     },
     {
       "id": "S4",

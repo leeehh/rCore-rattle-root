@@ -148,18 +148,33 @@ BSS 大小随构建变化。时钟中断次数与总切换次数也会随运行�
 
 `make check` 包含正式验证、变异检查、宿主测试和 QEMU 回归。GDB 目标单独运行。正式产物在 `rCore/os/target/verification/verified/`。BSS 大小和事件次数对应本次构建和输入。任意合法输入上的结论以共享代码的前置条件和 HAL 契约为准。
 
+## ch4　Sv39 地址空间
+
+```bash
+git -C rCore switch ch4-rattle
+make -C rCore/os run
+make -C rCore/os run BASE=4
+make -C rCore/os run BASE=2
+make -C rCore/os dual
+make -C rCore/os check RCORE_CHECK_JOBS=8
+make -C rCore/os check-bss
+make -C rCore/os check-trap
+```
+
+默认 `CHAPTER=4 TEST=4 BASE=1`，11 个基础应用。`BASE=4` 只跑本章 8 个，`BASE=2` 共 21 个。以 `remap_test passed!` 和最终 `All applications completed!` 为运行检查点，部分应用会故意产生用户态异常。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| 双编译 | `make mir`、`make dual` 通过，正式输出为 `os/target/verification/verified/ch4.mir`。 |
+| 反例和宿主 | 38 个错误实现均在指定证明目标被拒绝，27 项宿主测试通过。 |
+| QEMU | 从 `ch4` 或 `origin/ch4` 取得参考实现，以完全相同的用户 ELF 对照三组结果，8 项组还检查 TRACE。临时用户副本另跑 `rv64_buffer.rs`，覆盖跨页写回、拒绝、单任务让出与帧复用。 |
+| GDB | 清零窗口和两侧保护区正确。实际交接覆盖三个用户根，核对共享跳板、私有 Trap 页、寄存器与内核栈保护页。 |
+
+地址模型、证明前提及与参考实现的变化见[第四章说明](07-ch4-design.md)。
+
 ## 后续章节计划
 
-以下是第 4 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
-
-### ch4　Sv39 地址空间
-
-参考文件　`os/src/mm/frame_allocator.rs`、`os/src/mm/page_table.rs`、`os/src/mm/memory_set.rs`
-
-- **新增**　4 KiB 帧、三级页表、内核与进程地址空间、ELF 段、trampoline 和 Trap 上下文。将纯地址计算、权限判定、页帧账本与真正加载页表的动作拆开。
-- **失败语义**　`translate` 能找到叶槽并不表示 V 有效。`translate_user` 另查规范地址、V/U 和所需权限。`MemorySet::push` 在失败时仍登记段并允许部分映射留下，故不能给整个 `mmap` 声明“失败不改状态”。完整逻辑段的取消映射也有自己的匹配条件。
-- **验收**　观察 `remap_test`、`ch4_mmap0` 与 `ch4_mmap1` 的权限差异、`ch4_unmap` 与 `ch4_unmap2`、`ch4b_sbrk` 收缩后访问、`ch4_trace1`。收集 VPN、PTE、PPN、页内偏移与故障原因。无就绪任务的完成路径沿用本章源码。
-- **先证明**　C4.1–C4.7。按地址拆解 → 帧账本 → 权限检查 → 单页映射 → 跨页访问与回收推进。
+以下是第 5 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
 
 ### ch5　进程和调度
 

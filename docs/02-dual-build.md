@@ -50,7 +50,7 @@
 
 ## 从 Rust 源码到验证工程
 
-前三章的 `verification/run.py` 都指定 `modules=("hal", "kernel")`。只在这两个目录中编写要提取的 Rust 实现。以下是前三章共有的 `os/src/kernel/logging.rs` 中的日志筛选函数，省略了说明注释。
+前四章的 `verification/run.py` 都指定 `modules=("hal", "kernel")`。只在这两个目录中编写要提取的 Rust 实现。以下是前四章共有的 `os/src/kernel/logging.rs` 中的日志筛选函数，省略了说明注释。
 
 ```rust
 //@ #![dialect(Rust)]
@@ -70,7 +70,7 @@ pub fn enabled(level: u8, ceiling: u8) -> bool
 - 共享源码的条件编译仅支持 `#[cfg(test)]`。板级配置、环境变量和汇编留在平台侧。宏由两个编译器分别展开，转换器不展开宏。
 - 驱动将生成的共享模块与章节、框架提供的手写 `.rt` 组装到独立构建目录。在生成树中，`kernel/boot.rs` 对应 `kernel/boot.rt`，目录入口 `name/mod.rs` 或 `name/mod.rt` 对应 `name.rt`。修改原始文件，下一次构建会重建相应模式的输出目录。
 
-在外层仓库根目录执行以下命令，可在保留当前章节分支的同时查看工具和前三章的详细说明。
+在外层仓库根目录执行以下命令，可在保留当前章节分支的同时查看工具和前四章的详细说明。
 
 ```bash
 git -C rCore show main:tools/rs2rt/README.md
@@ -78,6 +78,7 @@ git -C rCore show main:tools/verification/driver.py
 git -C rCore show ch1-rattle:verification/README.md
 git -C rCore show ch2-rattle:verification/README.md
 git -C rCore show ch3-rattle:verification/README.md
+git -C rCore show ch4-rattle:verification/README.md
 ```
 
 ## 如何读函数证明
@@ -94,6 +95,8 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 
 第三章将 AnTT 规格按 `Machine`、`Scheduler`、`Syscall` 拆分，在 `specs/Lib.antt` 导出。共享契约通过 `specs.machine`、`specs.scheduler`、`specs.syscall` 引用它们。`proofs/Lib.antt` 加载机器与调度定理。`properties/` 通过实际调用检查任意合法单步和具体组合，AnTT 对有限路径归纳，二者均经过正式验证流程。详见 [S2](04-system.md)。
 
+**第四章的内存模型。** 共享 `kernel/mm/` 实现三级遍历、PTE 更新、帧处理、区间策略、ELF 页装载和用户缓冲区分段。平台模型按物理页和槽号提供表项，按任意观察地址记录字节。AnTT 用 `Represents` 连接用户根的查询结果与帧归属模型。见[第四章说明](07-ch4-design.md)。
+
 ## 构建和排查
 
 先按[环境与运行](01-reproduction.md)准备子模块、分支和所需用户程序。在外层仓库根目录使用 `make -C rCore/os 目标`，或进入 `rCore/os/` 直接执行下表命令。
@@ -105,7 +108,7 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 | `make verify` | 正式执行下列四个阶段，导出经过检查的 MIR。 |
 | `make dual` | 完成 `build` 和 `verify`。启动 QEMU 另用 `make run`。 |
 | `make check` | 正式验证后运行指定反例、宿主 Rust 测试和 QEMU 回归。 |
-| `make check-bss`、`make check-trap` | 独立的 GDB 检查。前三章都有 BSS 检查，第二、三章另有 Trap 检查。 |
+| `make check-bss`、`make check-trap` | 独立的 GDB 检查。前四章都有 BSS 检查，第二至四章另有 Trap 检查。 |
 
 构建驱动按阶段写出文件。预览产物放在 `os/target/verification/preview/`，正式产物放在 `os/target/verification/verified/`。目录中的 `src/` 保存本次验证工程。产物名以章节名开头，各章 AnTT 导入统一使用 `Rattle.rcore` 命名空间。
 
