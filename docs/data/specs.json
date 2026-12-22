@@ -624,14 +624,23 @@
       "title": "块位图",
       "anchor": "easy-fs/src/bitmap.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/bitmap.rs",
-      "precondition": "块可读写，位索引有效，归还对象已占用，串行访问",
-      "claim": "按遍历次序选择首个可用位并只置一位，无位时报告耗尽，合法归还清掉对应位，逻辑块与磁盘块编号分别计算",
-      "negative_or_edge_case": "首字全满，跨字边界，全部占满，重复归还",
+      "precondition": "以实际可用块数限定有效位，位图读写串行，容量和磁盘布局满足端口契约。",
+      "claim": "分配选首个空位且只置该位，耗尽时保持原状。归还只清除有效的已占用位。有效位号与数据扇区号可互换，缓存优先命中，写回完成后才清脏位。",
+      "negative_or_edge_case": "跨字和跨扇区、最后有效位、重复归还。16 MiB 镜像的数据位图有 1034 个尾位不能分配。上层写满磁盘的错误恢复未覆盖。",
       "boundaries": [
-        "D"
+        "D",
+        "S"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch6-rattle:easy-fs/src/verified/bitmap.rs",
+        "ch6-rattle:easy-fs/src/verified/layout.rs",
+        "ch6-rattle:easy-fs/src/verified/cache.rs",
+        "ch6-rattle:verification/specs/Storage.antt",
+        "ch6-rattle:verification/proofs/Storage.antt",
+        "ch6-rattle:verification/properties/storage.rt",
+        "ch6-rattle:verification/storage_tests.rs"
+      ]
     },
     {
       "id": "C6.2",
@@ -640,14 +649,24 @@
       "title": "文件内容和索引",
       "anchor": "easy-fs/src/vfs.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/vfs.rs",
-      "precondition": "布局有效、容量足够，底层块操作成功，范围不溢出",
-      "claim": "读返回文件与请求的交集，写按偏移改变指定范围并按需扩容。直接与间接索引定位一致，清空时数据块及索引块各回收一次",
-      "negative_or_edge_case": "越过首个间接块边界，截断后遗留索引块",
+      "precondition": "文件大小不超过 8467968 字节，索引和分配映射合法，扩容资源充足，块操作成功。",
+      "claim": "直接、一级和二级索引的路径对应唯一分配序号。扩容遍历新增后缀，清空按序收集数据块和索引块。合法回收迁移释放目标区间，保持其他映射。传输按扇区分段，复制长度受请求和文件末尾限制。",
+      "negative_or_edge_case": "检查逻辑块 26/27、154/155、282/283，跨扇区短读与 EOF。RV64 另测 284 个数据块及 4 个索引块，删除后两张位图均恢复到测试前的值。",
       "boundaries": [
-        "D"
+        "D",
+        "M"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch6-rattle:easy-fs/src/verified/inode.rs",
+        "ch6-rattle:easy-fs/src/verified/layout.rs",
+        "ch6-rattle:verification/proofs/Storage.antt",
+        "ch6-rattle:verification/properties/storage.rt",
+        "ch6-rattle:verification/proofs/Files.antt",
+        "ch6-rattle:verification/storage_tests.rs",
+        "ch6-rattle:verification/rv64_files.rs",
+        "ch6-rattle:verification/qemu.py"
+      ]
     },
     {
       "id": "C6.3",
@@ -656,14 +675,24 @@
       "title": "目录与硬链接",
       "anchor": "easy-fs/src/vfs.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/vfs.rs",
-      "precondition": "普通文件、合法单分量名称、资源够，最后删除后不再用旧句柄",
-      "claim": "名称映射与 nlink 一致。增加链接共享 inode，删非末项保持数据，末项清空、回收块与 inode。冲突/缺名按真实分支失败",
-      "negative_or_edge_case": "两个名字先删一个。最后删除后继续使用旧 FD 作为边界反例",
+      "precondition": "单挂载、目录串行更新，名称的有限集合无重复，起始链接数等于有效名称数。",
+      "claim": "查找跳过空槽，插入选首个空槽或追加。合法迁移保持普通文件的链接数与名称数相等。删除非末项保留代次，删除末项先使旧句柄失效，再回收文件块和 inode。",
+      "negative_or_edge_case": "重名、缺名、27 字节上限和代次溢出。数字 inode 复用后，旧 FD 的 read、write、fstat 返回 -1，仍可 close。",
       "boundaries": [
-        "D"
+        "D",
+        "S"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch6-rattle:easy-fs/src/verified/directory.rs",
+        "ch6-rattle:easy-fs/src/verified/vfs.rs",
+        "ch6-rattle:verification/proofs/Directory.antt",
+        "ch6-rattle:verification/specs/Directory.antt",
+        "ch6-rattle:verification/proofs/Files.antt",
+        "ch6-rattle:verification/properties/directory.rt",
+        "ch6-rattle:verification/directory_tests.rs",
+        "ch6-rattle:verification/rv64_files.rs"
+      ]
     },
     {
       "id": "C6.4",
@@ -672,15 +701,24 @@
       "title": "打开与文件偏移",
       "anchor": "os/src/fs/inode.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/os/src/fs/inode.rs",
-      "precondition": "命名与 flags 满足原版，读写权限正确，用户缓冲已合法分段",
-      "claim": "CREATE 打开已存在文件也清空，保留 inode 和链接关系。每次新 open 有独立偏移，成功读写按实得长度推进，EOF 不推进",
-      "negative_or_edge_case": "两个独立 open 错共享偏移。短读按请求长度累加",
+      "precondition": "页表和打开对象在传输中稳定，平台按权限访问完整用户区间，文件大小与数据一致。",
+      "claim": "每次成功 open 产生独立偏移 0。CREATE 或 TRUNC 命中已有文件会清空内容，保留其身份和其他打开对象的偏移。读写只按实传长度推进该对象，短读受 EOF 限制，拒绝访问不提交片段。",
+      "negative_or_edge_case": "截断后旧偏移可超过 EOF，非空写入时补零。另测短读、零长写、跨页请求及只读尾页。",
       "boundaries": [
         "D",
-        "M"
+        "M",
+        "S"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch6-rattle:os/src/kernel/fs/open.rs",
+        "ch6-rattle:os/src/kernel/fs/inode.rs",
+        "ch6-rattle:verification/specs/Files.antt",
+        "ch6-rattle:verification/proofs/Files.antt",
+        "ch6-rattle:verification/properties/files.rt",
+        "ch6-rattle:verification/files_tests.rs",
+        "ch6-rattle:verification/rv64_files.rs"
+      ]
     },
     {
       "id": "C6.5",
@@ -689,16 +727,25 @@
       "title": "文件描述符和进程",
       "anchor": "os/src/syscall/fs.rs",
       "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/os/src/syscall/fs.rs",
-      "precondition": "描述符表合法，用户参数和复制满足契约",
-      "claim": "open 发布有效句柄，fork 克隆到同一打开对象，父子共享偏移。close 只释放一个槽。fstat 观察实际 inode 身份、类型和链接数",
-      "negative_or_edge_case": "子读取后父从旧偏移再读。close 误截断文件",
+      "precondition": "进程和 FD 表有效，打开对象身份稳定，表容量充足，用户访问与引用操作履行契约。",
+      "claim": "发布选最小空槽，关闭仅清对应槽。fork 复制槽并共享打开对象，exec 保留表，spawn 初始化标准流，exit 清表。fstat 验证 80 字节编码与完整目的区间的写权限。",
+      "negative_or_edge_case": "复用关闭的标准流槽，子进程关闭后父进程仍可继续读。跨页 fstat 在末页只读时不写首段。",
       "boundaries": [
         "D",
         "M",
         "S"
       ],
-      "status": "planned",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        "ch6-rattle:os/src/kernel/fs/fd.rs",
+        "ch6-rattle:os/src/kernel/fs/stat.rs",
+        "ch6-rattle:os/src/hal/fs.rs",
+        "ch6-rattle:verification/properties/files.rt",
+        "ch6-rattle:verification/proofs/Files.antt",
+        "ch6-rattle:verification/proofs/IoSystem.antt",
+        "ch6-rattle:verification/rv64_files.rs",
+        "ch6-rattle:verification/rv64_child.rs"
+      ]
     },
     {
       "id": "C7.1",
@@ -978,7 +1025,7 @@
         "C4.7",
         "C5.6"
       ],
-      "scope": "第四章在初始保留帧、合法 VmSteps、Protected、Represents 和切换同步前提下证明用户有效映射的唯一归属，成功的用户访问指向当前未退出任务的帧且保留偏移，并排除初态特权帧。内核代查另证。第五章在对齐的 Trace 上证明当前访问归属存活进程的开放镜像，关闭的镜像不能再次执行。实际适配器精化尚未覆盖。",
+      "scope": "第四章在初始保留帧、合法 VmSteps、Protected、Represents 和切换同步前提下证明用户有效映射的唯一归属，成功的用户访问指向当前未退出任务的帧且保留偏移，并排除初态特权帧。内核代查另证。第五章在对齐的 Trace 上证明当前访问归属存活进程的开放镜像，关闭的镜像不能再次执行。第六章假设 MMIO 和连续三页 DMA 区初始保留，在合法内存与设备迁移下证明成功用户访问排除这两个区域，设备写入不改变该用户物理字节。实际适配器精化尚未覆盖。",
       "status": "partial",
       "evidence": [
         "ch4-rattle:verification/specs/Vm.antt",
@@ -988,7 +1035,14 @@
         "ch5-rattle:verification/specs/Vm.antt",
         "ch5-rattle:verification/proofs/Vm.antt",
         "ch5-rattle:verification/proofs/Isolation.antt",
-        "ch5-rattle:verification/proofs/System.antt"
+        "ch5-rattle:verification/proofs/System.antt",
+        "ch6-rattle:os/src/kernel/block.rs",
+        "ch6-rattle:os/src/hal/block.rs",
+        "ch6-rattle:verification/specs/Device.antt",
+        "ch6-rattle:verification/proofs/Device.antt",
+        "ch6-rattle:verification/properties/block.rt",
+        "ch6-rattle:verification/block_gdb.py",
+        "ch6-rattle:verification/trap_gdb.py"
       ]
     },
     {
@@ -1023,8 +1077,19 @@
         "C6.4",
         "C6.5"
       ],
-      "scope": "有效镜像、块操作成功、旧句柄使用受限。",
-      "status": "planned"
+      "scope": "第六章在合法有限联合迁移中关联进程、FD 表、打开对象、目录和当前用户页表。在页表表示和设备保留前提下，io_byte 把任意实传字节归属到当前镜像及对应文件，排除 DMA 干扰。同一打开对象的偏移按实传长度推进。末链接删除后旧代次失效。依赖有效镜像、串行访问、充足资源和成功块操作，未覆盖整机精化、盘满恢复和崩溃一致性。",
+      "status": "partial",
+      "evidence": [
+        "ch6-rattle:verification/specs/Files.antt",
+        "ch6-rattle:verification/proofs/Files.antt",
+        "ch6-rattle:verification/proofs/Directory.antt",
+        "ch6-rattle:verification/proofs/IoSystem.antt",
+        "ch6-rattle:verification/proofs/Storage.antt",
+        "ch6-rattle:verification/proofs/Device.antt",
+        "ch6-rattle:verification/properties/files.rt",
+        "ch6-rattle:verification/rv64_files.rs",
+        "ch6-rattle:verification/qemu.py"
+      ]
     },
     {
       "id": "S6",

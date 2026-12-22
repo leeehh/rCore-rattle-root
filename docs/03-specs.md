@@ -2,7 +2,7 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格。前五章 25 项已在平台契约下验证，第 6 至 8 章 17 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
+**第 1 至 8 章共 42 项局部规格。前六章 30 项已在平台契约下验证，第 7 至 8 章 12 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
@@ -12,6 +12,7 @@ git -C rCore show ch2-rattle:verification/proofs/Lib.antt
 git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 git -C rCore show ch4-rattle:verification/proofs/Isolation.antt
 git -C rCore show ch5-rattle:verification/proofs/System.antt
+git -C rCore show ch6-rattle:verification/proofs/IoSystem.antt
 ```
 
 下文路径相对于对应的 `rCore` 分支。在相应分支的 `os/` 下运行 `make verify` 做正式证明。运行 `make check` 还会执行 `verification/run.py` 中的变异测试，逐项检查错误实现是否在指定目标上被拒绝。
@@ -240,45 +241,47 @@ git -C rCore show ch5-rattle:verification/proofs/System.antt
 
 ## ch6　文件与描述符
 
-### C6.1　块位图 · 先证
+`ch6-rattle` 同时提取内核、HAL 和 easy-fs 的共享算法。`kernel/block.rs` 与 `proofs/Device.antt` 检查单个 512 字节请求的方向、扇区边界、完成条件和 DMA 写入范围。设备实际响应和磁盘访问成功由平台保证。详见[第六章模型与证明](09-ch6-design.md)。
 
-[easy-fs/src/bitmap.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/bitmap.rs)　｜　边界 D
+### C6.1　块位图 · 已验证
 
-- **前提**　块可读写，位索引有效，归还对象已占用，串行访问。
-- **要证**　按遍历次序选择首个可用位并只置一位，无位时报告耗尽，合法归还清掉对应位，逻辑块与磁盘块编号分别计算。
-- **反例或边界样例**　首字全满，跨字边界，全部占满，重复归还。
+`easy-fs/src/verified/bitmap.rs` · `easy-fs/src/verified/layout.rs` · `easy-fs/src/verified/cache.rs` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/bitmap.rs) · 边界 D、S
 
-### C6.2　文件内容和索引 · 组装
+- **前提**　以实际可用块数限定有效位，位图读写串行，容量和磁盘布局满足端口契约。
+- **已证**　分配选首个空位且只置该位，耗尽时保持原状。归还只清除有效的已占用位。有效位号与数据扇区号可互换，缓存优先命中，写回完成后才清脏位。
+- **反例与边界**　跨字和跨扇区、最后有效位、重复归还。16 MiB 镜像的数据位图有 1034 个尾位不能分配。上层写满磁盘的错误恢复未覆盖。
 
-[easy-fs/src/vfs.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/vfs.rs)　｜　边界 D
+### C6.2　文件内容和索引 · 已验证
 
-- **前提**　布局有效、容量足够，底层块操作成功，范围不溢出。
-- **要证**　读返回文件与请求的交集，写按偏移改变指定范围并按需扩容。直接与间接索引定位一致，清空时数据块及索引块各回收一次。
-- **反例或边界样例**　越过首个间接块边界，截断后遗留索引块。
+`easy-fs/src/verified/inode.rs` · `easy-fs/src/verified/layout.rs` · `verification/proofs/Storage.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/vfs.rs) · 边界 D、M
 
-### C6.3　目录与硬链接 · 先证
+- **前提**　文件大小不超过 8467968 字节，索引和分配映射合法，扩容资源充足，块操作成功。
+- **已证**　直接、一级和二级索引的路径对应唯一分配序号。扩容遍历新增后缀，清空按序收集数据块和索引块。合法回收迁移释放目标区间，保持其他映射。传输按扇区分段，复制长度受请求和文件末尾限制。
+- **反例与边界**　检查逻辑块 26/27、154/155、282/283，跨扇区短读与 EOF。RV64 另测 284 个数据块及 4 个索引块，删除后两张位图均恢复到测试前的值。
 
-[easy-fs/src/vfs.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/vfs.rs)　｜　边界 D
+### C6.3　目录与硬链接 · 已验证
 
-- **前提**　普通文件、合法单分量名称、资源够，最后删除后不再用旧句柄。
-- **要证**　名称映射与 nlink 一致。增加链接共享 inode，删非末项保持数据，末项清空、回收块与 inode。冲突/缺名按真实分支失败。
-- **反例或边界样例**　两个名字先删一个。最后删除后继续使用旧 FD 作为边界反例。
+`easy-fs/src/verified/directory.rs` · `easy-fs/src/verified/vfs.rs` · `verification/proofs/Directory.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/easy-fs/src/vfs.rs) · 边界 D、S
 
-### C6.4　打开与文件偏移 · 先证
+- **前提**　单挂载、目录串行更新，名称的有限集合无重复，起始链接数等于有效名称数。
+- **已证**　查找跳过空槽，插入选首个空槽或追加。合法迁移保持普通文件的链接数与名称数相等。删除非末项保留代次，删除末项先使旧句柄失效，再回收文件块和 inode。
+- **反例与边界**　重名、缺名、27 字节上限和代次溢出。数字 inode 复用后，旧 FD 的 read、write、fstat 返回 -1，仍可 close。
 
-[os/src/fs/inode.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/os/src/fs/inode.rs)　｜　边界 D、M
+### C6.4　打开与文件偏移 · 已验证
 
-- **前提**　命名与 flags 满足原版，读写权限正确，用户缓冲已合法分段。
-- **要证**　CREATE 打开已存在文件也清空，保留 inode 和链接关系。每次新 open 有独立偏移，成功读写按实得长度推进，EOF 不推进。
-- **反例或边界样例**　两个独立 open 错共享偏移。短读按请求长度累加。
+`os/src/kernel/fs/open.rs` · `os/src/kernel/fs/inode.rs` · `verification/specs/Files.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/os/src/fs/inode.rs) · 边界 D、M、S
 
-### C6.5　文件描述符和进程 · 组装
+- **前提**　页表和打开对象在传输中稳定，平台按权限访问完整用户区间，文件大小与数据一致。
+- **已证**　每次成功 open 产生独立偏移 0。CREATE 或 TRUNC 命中已有文件会清空内容，保留其身份和其他打开对象的偏移。读写只按实传长度推进该对象，短读受 EOF 限制，拒绝访问不提交片段。
+- **反例与边界**　截断后旧偏移可超过 EOF，非空写入时补零。另测短读、零长写、跨页请求及只读尾页。
 
-[os/src/syscall/fs.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/os/src/syscall/fs.rs)　｜　边界 D、M、S
+### C6.5　文件描述符和进程 · 已验证
 
-- **前提**　描述符表合法，用户参数和复制满足契约。
-- **要证**　open 发布有效句柄，fork 克隆到同一打开对象，父子共享偏移。close 只释放一个槽。fstat 观察实际 inode 身份、类型和链接数。
-- **反例或边界样例**　子读取后父从旧偏移再读。close 误截断文件。
+`os/src/kernel/fs/fd.rs` · `os/src/kernel/fs/stat.rs` · `os/src/hal/fs.rs` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/02b58b76918d1da3dbda9edec411e8bda48d282d/os/src/syscall/fs.rs) · 边界 D、M、S
+
+- **前提**　进程和 FD 表有效，打开对象身份稳定，表容量充足，用户访问与引用操作履行契约。
+- **已证**　发布选最小空槽，关闭仅清对应槽。fork 复制槽并共享打开对象，exec 保留表，spawn 初始化标准流，exit 清表。fstat 验证 80 字节编码与完整目的区间的写权限。
+- **反例与边界**　复用关闭的标准流槽，子进程关闭后父进程仍可继续读。跨页 fstat 在末页只读时不写首段。
 
 ## ch7　通信与信号
 

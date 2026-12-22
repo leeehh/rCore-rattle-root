@@ -197,17 +197,34 @@ make -C rCore/os run
 
 详细的硬件模型、参考行为和有意调整见[第五章说明](08-ch5-design.md)。
 
+## ch6　easy-fs 与文件描述符
+
+```bash
+git -C rCore switch ch6-rattle
+./rCore/scripts/setup-user.sh
+make -C rCore/os mir
+make -C rCore/os dual
+make -C rCore/os check RCORE_CHECK_JOBS=8
+make -C rCore/os check-bss
+make -C rCore/os check-trap
+make -C rCore/os check-block
+make -C rCore/os run
+```
+
+默认 `CHAPTER=6 TEST=6 BASE=1`。`make run` 通过 `easy-fs-fuse` 重新打包 `user/target/riscv64gc-unknown-none-elf/release/fs.img`，QEMU 将它挂为 VirtIO 块设备。到 `>> ` 提示符后先运行 `ch6b_filetest_simple`，再运行 `ch6b_cat`，应读出 `Hello, world!`。扩展组用 `make -C rCore/os run BASE=2`，已在同一 shell 依次运行 `ch6_file0` 至 `ch6_file3`，全部返回 0。验证跨命令的文件状态时保持同一会话，按 `Ctrl+A` 再按 `x` 退出。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 正式验证 | `make verify` 输出 `os/target/verification/verified/ch6.mir`。95 项变异在预期证明目标被拒绝，60 项宿主 Rust 测试通过。`make check` 还单独运行 `easy-fs` 和 `easy-fs-fuse` 的测试。 |
+| QEMU 对照 | `verification/qemu.py` 在临时目录构建 `ch6` 或 `origin/ch6` 与当前内核。每组用同一份新镜像的独立可写副本。基础组核对 24 个 ELF 的目录清单、5 条命令和 13 个子进程退出码。扩展组分别为 53、7 和 27，包含连续两次 `ch6_file0` 及 `ch6_file1/2/3`、`ch6_usertest`。两组均与参考结果一致。 |
+| 额外 RV64 用例 | 在临时用户仓库加入 `rv64_process`、`rv64_image`、`rv64_files`、`rv64_child`，单独打包运行。检查截断 ELF 被拒绝、跨页缓冲、偏移共享、旧句柄失效及 284 块不同数据的写读和删除。前后 inode 和数据位图逐字节相同。 |
+| GDB | 本次 33,574,912 字节 BSS 清零，两侧保护区保持。观察 9 次 Trap 进入、7 次 idle 交接，核对 3 个用户根、内核栈和设备映射。`check-block` 用私有镜像观察超级块读和文件写，核对描述符、完成序号、状态与 512 字节数据。 |
+
+`make check` 的 QEMU 回归也可单独执行 `python3 -B rCore/verification/qemu.py`。证明假设、实现差异和实测范围见[第六章说明](09-ch6-design.md)。
+
 ## 后续章节计划
 
-以下是第 6 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
-
-### ch6　easy-fs 与文件描述符
-
-参考文件　`easy-fs/src/layout.rs`、`easy-fs/src/vfs.rs`、`os/src/fs/inode.rs`
-
-- **变化**　应用由文件系统镜像提供，接入块缓存、位图、目录、inode、打开文件和 FD 表。区分文件身份、硬链接数、打开对象偏移和文件描述符。启动需要镜像内的 `ch6b_initproc`。
-- **验收**　在同一 QEMU 会话运行两次 `ch6_file0`，观察 CREATE 对已有文件的清空。再检查 `ch6_file1/2/3` 涉及的属性、硬链接和大文件索引块。分别记录新建打开对象与 fork 共享对象的偏移效果。最后一次 unlink 立即回收，若仍保留旧句柄须记录风险。
-- **先证明**　C6.1–C6.5。先给理想块设备与无故障执行写契约，单列设备、掉电、并发与故障恢复的缺口。
+以下是第 7 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
 
 ### ch7　进程间通信
 
