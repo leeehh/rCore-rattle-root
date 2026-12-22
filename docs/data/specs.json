@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "scope": "rCore-Rattle · 第 1 至 8 章局部规格与系统目标",
+  "scope": "rCore-Rattle · 第 1 至 9 章局部规格与系统目标",
   "note": "status 为 verified 表示共享实现已在函数前提和 HAL 契约下通过 make verify，partial 表示仅覆盖 scope 指出的部分，planned 表示候选。stage 为原规划分组。anchor 和 source 指向原版代码。evidence 各项使用 rCore 的分支:路径，可用 git -C rCore show 查看。",
   "boundaries": {
     "B": "引导、构建产物、链接器与装载",
@@ -1050,6 +1050,229 @@
         "ch8-rattle:verification/thread_tests.rs",
         "ch8-rattle:verification/rv64_threads.rs"
       ]
+    },
+    {
+      "id": "C9.1",
+      "chapter": "ch9",
+      "stage": "先证",
+      "title": "启动与异步开关",
+      "anchor": "os/src/main.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/main.rs",
+      "precondition": "单 hart，链接器给出有效的半开 BSS 区间。启动 HAL 的每个操作成功后才返回。",
+      "claim": "清零区间内字节，保留观察到的区间外字节。先读取设备树再激活内存，依次初始化 UART、日志、GPU、键鼠、Trap、定时器和 PLIC。挂载与加载 initproc 完成后才开启异步块 I/O。",
+      "negative_or_edge_case": "删掉 create_init 会违反 enable_async 的前提。空 BSS 不执行写入。设备树解析与实际启动顺序由平台和 GDB 共同核对。",
+      "boundaries": [
+        "B",
+        "M",
+        "S"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/boot.rs",
+        "ch9-rattle:os/src/hal/mod.rs",
+        "ch9-rattle:os/src/kernel/bss.rs",
+        "ch9-rattle:verification/platform/mod.rt",
+        "ch9-rattle:verification/properties/memory.rt",
+        "ch9-rattle:verification/bss_gdb.py"
+      ]
+    },
+    {
+      "id": "C9.2",
+      "chapter": "ch9",
+      "stage": "先证",
+      "title": "两种 Trap 与定时唤醒",
+      "anchor": "os/src/trap/mod.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/trap/mod.rs",
+      "precondition": "中断来自合法的特权级，保存现场与时钟有效，频率至少为 1000 Hz，设定下次中断的加法可表示。",
+      "claim": "时钟中断先重设定时器并交付快照内到期项，仅从用户态进入时请求让出。外部中断进入设备分派。ECALL 前移 PC 四字节，读取 a7 及 a0 至 a2。嵌套屏蔽只在最外层恢复原 SIE。",
+      "negative_or_edge_case": "将内核时钟分支改为可抢占，或把到期比较改成严格小于都会失败。汇编保存与恢复分别用 37 字和 34 字现场检查。",
+      "boundaries": [
+        "H",
+        "M",
+        "S"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/trap.rs",
+        "ch9-rattle:os/src/kernel/timer.rs",
+        "ch9-rattle:os/src/kernel/syscall.rs",
+        "ch9-rattle:verification/properties/trap.rt",
+        "ch9-rattle:verification/properties/timer.rt",
+        "ch9-rattle:verification/properties/syscall.rt",
+        "ch9-rattle:verification/proofs/Trap.antt",
+        "ch9-rattle:verification/trap_gdb.py"
+      ]
+    },
+    {
+      "id": "C9.3",
+      "chapter": "ch9",
+      "stage": "先证",
+      "title": "PLIC 配置与同号完成",
+      "anchor": "os/src/boards/qemu.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/boards/qemu.rs",
+      "precondition": "QEMU virt 的槽位与 MMIO 匹配。hart 0 的控制器可用，claim 给出当前待处理源，处理函数正常返回。",
+      "claim": "先配置 S/M 阈值 0 和 1，再以优先级 1 启用 5、6、8、10，最后开放外部中断。四个源分别交给鼠标、键盘、磁盘和 UART，处理后按领取的编号完成。",
+      "negative_or_edge_case": "遗漏键盘使 unmask 的前提不成立。未知源不执行 complete，实际入口保持 panic。GPU 和网卡未纳入这四个中断源。",
+      "boundaries": [
+        "H",
+        "I"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/interrupt.rs",
+        "ch9-rattle:os/src/hal/interrupt.rs",
+        "ch9-rattle:os/src/platform/boards/qemu.rs",
+        "ch9-rattle:verification/platform/interrupt.rt",
+        "ch9-rattle:verification/properties/interrupt.rt"
+      ]
+    },
+    {
+      "id": "C9.4",
+      "chapter": "ch9",
+      "stage": "先证",
+      "title": "连续 DMA 页与释放范围",
+      "anchor": "os/src/drivers/bus/virtio.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/bus/virtio.rs",
+      "precondition": "请求的页数非零，页号可用 44 位表示，平台提供对应连续页并在设备使用期间持有它们。",
+      "claim": "分配成功等价于 current + pages < end，失败时游标不变。生成的页号降序排列，最低页乘 4096 为物理基址，升序释放第 i 页对应基址加 4096 × i。",
+      "negative_or_edge_case": "恰好触及上界仍要拒绝。实际帧持有、设备停止访问的时刻和物理连续性依赖平台。",
+      "boundaries": [
+        "M",
+        "D"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/dma.rs",
+        "ch9-rattle:os/src/platform/mm/frame_allocator.rs",
+        "ch9-rattle:os/src/platform/drivers/bus/virtio.rs",
+        "ch9-rattle:verification/properties/dma.rt",
+        "ch9-rattle:verification/dma_tests.rs"
+      ]
+    },
+    {
+      "id": "C9.5",
+      "chapter": "ch9",
+      "stage": "组装",
+      "title": "异步块请求与描述符",
+      "anchor": "os/src/drivers/block/virtio_blk.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/block/virtio_blk.rs",
+      "precondition": "控制器拥有连续两页，空闲槽存在。提交使用有效的 512 字节缓冲区、独立响应字节和不与其他在途区域冲突的 DMA 地址。",
+      "claim": "五条三描述符链使用头号 0、3、6、9、12。同步分支等待完成。异步分支提交后按 token 登记，再解锁、切换、检查响应。完成路径只通知弹出项对应的等待者。",
+      "negative_or_edge_case": "改错 token、跳过释放锁或切换、缩短请求头间距会违反契约。设备是否完成和线程何时恢复取决于环境。",
+      "boundaries": [
+        "M",
+        "D",
+        "I",
+        "S"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/block.rs",
+        "ch9-rattle:os/src/hal/block.rs",
+        "ch9-rattle:os/src/platform/drivers/block/queue.rs",
+        "ch9-rattle:verification/properties/block.rt",
+        "ch9-rattle:verification/proofs/Block.antt",
+        "ch9-rattle:verification/block_gdb.py"
+      ]
+    },
+    {
+      "id": "C9.6",
+      "chapter": "ch9",
+      "stage": "先证",
+      "title": "UART、键鼠与事件编码",
+      "anchor": "os/src/drivers/input/mod.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/input/mod.rs",
+      "precondition": "每个输入源有独立队列。一次选择的输入是实际读取的非空状态，具体队列操作满足 Inbox 契约。",
+      "claim": "非空批次请求一次通知。event_get 优先选择键盘，键盘空时检查鼠标。事件类型、代码与值按 16、16、32 位无损拼接。key_pressed 观察 UART 字符队列。",
+      "negative_or_edge_case": "两个输入队列都有事件时先返回键盘。编码为全零的合法事件与空队列返回值相同，不能由 0 推断设备没有事件。",
+      "boundaries": [
+        "H",
+        "I",
+        "S"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/input.rs",
+        "ch9-rattle:os/src/kernel/fifo.rs",
+        "ch9-rattle:os/src/hal/fifo.rs",
+        "ch9-rattle:verification/platform/fifo.rt",
+        "ch9-rattle:verification/properties/input.rt",
+        "ch9-rattle:verification/proofs/Input.antt"
+      ]
+    },
+    {
+      "id": "C9.7",
+      "chapter": "ch9",
+      "stage": "组装",
+      "title": "显存线性映射与刷新",
+      "anchor": "os/src/drivers/gpu/mod.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/gpu/mod.rs",
+      "precondition": "显存由设备持续持有，用户目标区间空闲。页表组合证明要求两级父节点链接有效，待写叶槽为空。",
+      "claim": "非空、按页对齐且位于内核 RAM 范围内的显存可映射到用户 0x10000000。任意区间内字节经三级翻译落在设备基址加相同偏移处，叶权限为 V/U/R/W。共享页在 fork 时免复制，刷新保留映射。",
+      "negative_or_edge_case": "错开对齐、越过内存上界时返回失败，平台保留断言。添加执行权限会违反 map 前提。屏幕像素通过 QEMU 实测。",
+      "boundaries": [
+        "M",
+        "I"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/gpu.rs",
+        "ch9-rattle:os/src/kernel/mm/pte.rs",
+        "ch9-rattle:os/src/kernel/mm/walk.rs",
+        "ch9-rattle:verification/properties/gpu.rt",
+        "ch9-rattle:verification/properties/walk.rt",
+        "ch9-rattle:verification/proofs/Gpu.antt"
+      ]
+    },
+    {
+      "id": "C9.8",
+      "chapter": "ch9",
+      "stage": "先证",
+      "title": "端点选择与监听消费",
+      "anchor": "os/src/net/socket.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/net/socket.rs",
+      "precondition": "表的长度和槽位在查找期间稳定，解析得到的 IPv4 和端口代表实际收到的报文。",
+      "claim": "按远端 IP、本地端口、远端端口组成的键选择最小匹配下标。未命中返回表长。监听端口只匹配已登记的接收者，消费后同一登记不能重复使用。",
+      "negative_or_edge_case": "本地与远端端口对调或消费后仍保持已登记状态会失败。重复端点的行为遵循首次匹配，不保证端点全局唯一。",
+      "boundaries": [
+        "I",
+        "S"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/net/mod.rs",
+        "ch9-rattle:os/src/hal/net.rs",
+        "ch9-rattle:os/src/platform/net/port_table.rs",
+        "ch9-rattle:verification/platform/net.rt",
+        "ch9-rattle:verification/properties/net.rt",
+        "ch9-rattle:verification/net_tests.rs"
+      ]
+    },
+    {
+      "id": "C9.9",
+      "chapter": "ch9",
+      "stage": "组装",
+      "title": "网络动作与报文交付",
+      "anchor": "os/src/net/mod.rs",
+      "source": "https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/net/mod.rs",
+      "precondition": "网卡收发、协议解析和报文标识正确，读偏移不超过报文长度，队列有插入空间。",
+      "claim": "区分 SYN、FIN、纯 ACK 和数据动作。推入队尾、取出队首，空队列保持不变。多段读取的累计偏移等于总容量与报文剩余长度中较小者加起点。",
+      "negative_or_edge_case": "短缓冲只取得报文前缀，槽位复用重置历史。证明不包括 TCP 重传、完整连接状态机或必然到达。",
+      "boundaries": [
+        "I",
+        "M",
+        "S"
+      ],
+      "status": "verified",
+      "evidence": [
+        "ch9-rattle:os/src/kernel/net/mod.rs",
+        "ch9-rattle:os/src/kernel/fifo.rs",
+        "ch9-rattle:os/src/platform/net/mod.rs",
+        "ch9-rattle:verification/specs/Net.antt",
+        "ch9-rattle:verification/proofs/Net.antt",
+        "ch9-rattle:verification/properties/net.rt",
+        "ch9-rattle:verification/qemu.py"
+      ]
     }
   ],
   "system_targets": [
@@ -1281,6 +1504,63 @@
         "ch8-rattle:verification/properties/deadlock.rt",
         "ch8-rattle:verification/deadlock_tests.rs",
         "ch8-rattle:verification/rv64_sync.rs"
+      ]
+    },
+    {
+      "id": "S10",
+      "title": "内核中断的现场保持",
+      "depends_on": [
+        "C9.1",
+        "C9.2",
+        "C9.3"
+      ],
+      "scope": "两个调度点之间，任意合法的有限屏蔽、解除屏蔽和 S 态中断序列保持线程、页表根、PC、SP 和模型中的寄存器。起止深度都为零时 SIE 恢复初值。依赖同一执行流、有效栈空间、汇编及 CSR 契约，未覆盖任意异常、主动切换或多 hart 干扰。",
+      "status": "partial",
+      "evidence": [
+        "ch9-rattle:verification/specs/Trap.antt",
+        "ch9-rattle:verification/proofs/Trap.antt",
+        "ch9-rattle:verification/properties/trap.rt",
+        "ch9-rattle:verification/trap_gdb.py"
+      ]
+    },
+    {
+      "id": "S11",
+      "title": "异步块请求的归属与单次通知",
+      "depends_on": [
+        "C9.1",
+        "C9.2",
+        "C9.3",
+        "C9.4",
+        "C9.5"
+      ],
+      "scope": "在合法有限轨迹上，在途请求各有独立 token 和请求头。通知对应已完成且已登记的请求，同一请求至多通知一次。允许在切换前唤醒，token 可复用，旧缓冲与响应区在恢复前仍受保护。依赖提交时的区域分离和设备完成契约，无活性保证。",
+      "status": "partial",
+      "evidence": [
+        "ch9-rattle:verification/specs/Block.antt",
+        "ch9-rattle:verification/proofs/Block.antt",
+        "ch9-rattle:verification/properties/block.rt",
+        "ch9-rattle:verification/properties/dma.rt",
+        "ch9-rattle:verification/block_gdb.py"
+      ]
+    },
+    {
+      "id": "S12",
+      "title": "输入与网络队列的顺序和归属",
+      "depends_on": [
+        "C9.3",
+        "C9.6",
+        "C9.8",
+        "C9.9"
+      ],
+      "scope": "从空输入队列或满足不变量的套接字表开始，任意合法有限迁移保持每个队列的消费前缀与待取后缀。单次套接字生命周期中，已取报文匹配目标端点且与到达次序一致。首次匹配不改变其他目标，槽位重置开始新的历史。依赖解码和具体队列契约，不保证跨设备全序或网络可靠性。",
+      "status": "partial",
+      "evidence": [
+        "ch9-rattle:verification/specs/Input.antt",
+        "ch9-rattle:verification/proofs/Input.antt",
+        "ch9-rattle:verification/specs/Net.antt",
+        "ch9-rattle:verification/proofs/Net.antt",
+        "ch9-rattle:verification/properties/input.rt",
+        "ch9-rattle:verification/properties/net.rt"
       ]
     }
   ]

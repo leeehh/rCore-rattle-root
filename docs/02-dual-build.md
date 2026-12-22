@@ -73,7 +73,7 @@ pub fn enabled(level: u8, ceiling: u8) -> bool
 - 共享源码的条件编译仅支持 `#[cfg(test)]`。板级配置、环境变量和汇编留在平台侧。宏由两个编译器分别展开，转换器不展开宏。
 - 驱动将生成的共享模块与章节、框架提供的手写 `.rt` 组装到独立构建目录。在生成树中，`kernel/boot.rs` 对应 `kernel/boot.rt`，目录入口 `name/mod.rs` 或 `name/mod.rt` 对应 `name.rt`。修改原始文件，下一次构建会重建相应模式的输出目录。
 
-在外层仓库根目录执行以下命令，可在保留当前章节分支的同时查看工具和前八章的详细说明。
+在外层仓库根目录执行以下命令，可在保留当前章节分支的同时查看工具和各章的详细说明。
 
 ```bash
 git -C rCore show main:tools/rs2rt/README.md
@@ -86,6 +86,7 @@ git -C rCore show ch5-rattle:verification/README.md
 git -C rCore show ch6-rattle:verification/README.md
 git -C rCore show ch7-rattle:verification/README.md
 git -C rCore show ch8-rattle:verification/README.md
+git -C rCore show ch9-rattle:verification/README.md
 ```
 
 ## 如何读函数证明
@@ -114,6 +115,8 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 
 `kernel/deadlock.rs` 中的 `is_safe` 是共享实现。`hal/deadlock.rs` 定义读取和更新模拟快照的 `Scratch` 接口。部署侧的 `os/src/platform/sync/deadlock.rs` 持有真实资源表的只读借用，在独立副本上模拟释放。`verification/platform/deadlock.rt` 提供双线程模型。`verification/proofs/Deadlock.antt` 证明通用扫描返回真当且仅当这类资源的当前请求存在安全序列。见[第八章说明](11-ch8-design.md)。
 
+**第九章的中断与设备。** `kernel/interrupt.rs` 对两个 HAL 接口分别验证配置和领取、分派、完成的顺序。`kernel/block.rs` 处理异步请求生命周期和描述符，`kernel/gpu.rs` 与 `kernel/mm/` 关联显存和地址翻译。`kernel/fifo.rs` 同时供就绪队列、UART、键鼠、套接字使用。`verification/proofs/` 下的 `Trap.antt`、`Block.antt`、`Input.antt` 和 `Net.antt` 证明有限执行中现场、请求和消息顺序的性质。详见[第九章设计](12-ch9-design.md)。
+
 ## 构建和排查
 
 先按[环境与运行](01-reproduction.md)准备子模块、分支和所需用户程序。在外层仓库根目录使用 `make -C rCore/os 目标`，或进入 `rCore/os/` 直接执行下表命令。
@@ -125,8 +128,8 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 | `make verify` | 正式执行下列四个阶段，导出经过检查的 MIR。 |
 | `make dual` | 完成 `build` 和 `verify`。启动 QEMU 另用 `make run`。 |
 | `make check` | 正式验证后运行指定反例、宿主 Rust 测试和 QEMU 回归。 |
-| `make check-bss`、`make check-trap` | 独立的 GDB 检查。前八章都有 BSS 检查，第二至八章另有 Trap 检查。 |
-| `make check-block` | 第六至八章用 GDB 观察实际 VirtIO 队列的一次读与一次写，运行使用独立的可写镜像副本。 |
+| `make check-bss`、`make check-trap` | 独立的 GDB 检查。九章都有 BSS 检查，第二至九章另有 Trap 检查。 |
+| `make check-block` | 第六至九章用 GDB 观察实际 VirtIO 队列的一次读与一次写，运行使用独立的可写镜像副本。 |
 | `make check-pipe` | 第七、八章用独立镜像检查 1000 轮管道传输。 |
 | `make check-signal` | 第七章在 GDB 中观察信号投递，核对 `sigreturn` 之后的现场、页表与实际返回寄存器。 |
 
@@ -139,7 +142,7 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 | `typing` | 检查定理中的 MIR 类型和静态初始化，生成 `chN.typing` | 类型、布局及初始状态 |
 | `verdict --mir` | 基于前面检查的结果做程序级检查，输出 `chN.mir` | 驱动要求 MIR 非空，且未生成附加公理清单 |
 
-默认情况下，`verification/run.py` 在 `rCore/` 执行 `git archive main:tools`，从**子模块自己的本地 `main` 分支**一次取出已提交的转换器和驱动。章节自己的 `verification/proofs/Lib.antt` 优先于框架默认文件。第二章的 QEMU 差分回归读取本地 `ch2`，第三至八章读取各自的 `chN` 或 `origin/chN`。
+默认情况下，`verification/run.py` 在 `rCore/` 执行 `git archive main:tools`，从**子模块自己的本地 `main` 分支**一次取出已提交的转换器和驱动。章节自己的 `verification/proofs/Lib.antt` 优先于框架默认文件。第二章的 QEMU 差分回归读取本地 `ch2`，第三至九章读取各自的 `chN` 或 `origin/chN`。
 
 - `RCORE_TOOLS` 可指向含 `rs2rt/` 和 `verification/` 的本地工具目录，便于联调尚未提交的改动。`RS2RT` 可直接指定已构建的转换器。
 - `RATTLE` 默认使用 `PATH` 中的 `rattle`。`RATTLE_ROOT` 默认指向外层仓库的 `rattle/rattle/`。缺少预构建逻辑库时，驱动会在该目录执行 `bazel build //bazel:checked_linux_logic`。
@@ -148,7 +151,7 @@ Rattle 的[分离逻辑](../rattle/rattle/logic/README.md)处理所有权、借�
 
 - **正式证明**以输入满足前置条件、平台履行 HAL 契约为前提，覆盖共享代码发出的请求、模型中的状态变化以及明确写出的定理。真实的链接布局、可访问内存、CSR、汇编、SBI 和 MMIO 由部署环境负责。
 - **反例检查**保留契约和证明，只在临时副本中改动共享 Rust 实现或平台模型。各章数量见[复现记录](01-reproduction.md)。每项要求 `contracts` 成功、`theorem` 在指定目标失败，并由求解器的反例或变异后宿主程序的失败提供见证。例如，第二章将游标推进量从 1 改成 2，必须违反 `returns-clause-step`。第三章还针对模型修改 SPIE 和 SIE 的传递、到期判断、中断投递资格或保存的用户 PC，检查相应后置条件能否排除错误。
-- **运行检查**用宿主测试记录调用和边界输入，用 QEMU 观察实际输出、异常和退出命令，用 GDB 查看清零范围或恢复现场。第二至八章对照两个内核时使用相同的用户程序。第六至八章对每个内核提供同一磁盘镜像的独立副本。第三章允许因抢占而产生的跨任务输出交错。
+- **运行检查**用宿主测试记录调用和边界输入，用 QEMU 观察实际输出、异常和退出命令，用 GDB 查看清零范围或恢复现场。第二至九章对照两个内核时使用相同的用户程序。第六至九章对每个内核提供同一磁盘镜像的独立副本。第三章允许因抢占而产生的跨任务输出交错。
 - **结论范围**限于已写出的前提与观察量。两种编译器各自展开宏，临时值析构、指针与机器语义也可能不同。完整的 RV64 机器码等价性、硬件事件轨迹以及任意用户程序的终止性仍在证明范围之外。
 
 ## 接入下一章

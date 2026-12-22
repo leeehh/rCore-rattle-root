@@ -21,8 +21,10 @@
 | 第七章 | [通信与信号](10-ch7-design.md) · `ch7-rattle:os/src/kernel/` 下的 `argv.rs`、`fs/pipe.rs`、`record.rs`、`signal.rs` 和 `trap.rs` · `verification/proofs/` 下的 `Pipe.antt`、`Recipients.antt` 和 `Signal.antt` |
 | 第八章 | [线程与同步](11-ch8-design.md) · `ch8-rattle:os/src/kernel/` 下的 `task.rs`、`trap.rs`、`timer.rs`、`sync.rs` 和 `deadlock.rs` · `verification/proofs/` 下的 `Switch.antt`、`Threads.antt`、`Sync.antt` 和 `Deadlock.antt` |
 | 第八章的组合检查 | `ch8-rattle:verification/properties/` 下的 `thread.rt`、`sync.rt` 和 `deadlock.rt` · 同一页表下的线程现场对照见 `verification/trap_gdb.py` |
-| 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) · 第 2 至 8 章在 `rCore/` 执行 `./scripts/setup-user.sh` |
-| 运行证据 | [前八章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
+| 第九章 | [中断与设备](12-ch9-design.md) · `ch9-rattle:os/src/kernel/` 下的 `trap.rs`、`interrupt.rs`、`block.rs`、`dma.rs`、`input.rs`、`gpu.rs` 和 `net/mod.rs` |
+| 第九章系统性质 | `ch9-rattle:verification/proofs/` 下的 `Trap.antt`、`Block.antt`、`Input.antt` 和 `Net.antt`。场景对照见 `verification/qemu.py`。 |
+| 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) · 第 2 至 8 章在 `rCore/` 执行 `./scripts/setup-user.sh`。第九章使用 `user-ch9/` |
+| 运行证据 | [各章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
 
 从外层仓库根目录查看本地代码。若尚未创建某个本地分支，查看时可使用带 `origin/` 前缀的远程跟踪引用。
 
@@ -53,6 +55,9 @@ git -C rCore show ch8-rattle:verification/proofs/Threads.antt
 git -C rCore show ch8-rattle:verification/proofs/Sync.antt
 git -C rCore show ch8-rattle:os/src/kernel/deadlock.rs
 git -C rCore show ch8-rattle:verification/proofs/Deadlock.antt
+git -C rCore show ch9-rattle:verification/README.md
+git -C rCore show ch9-rattle:verification/proofs/Block.antt
+git -C rCore show ch9-rattle:verification/properties/walk.rt
 ```
 
 ## Rattle、AnTT 和 Rust
@@ -82,7 +87,7 @@ git -C rCore show ch8-rattle:verification/proofs/Deadlock.antt
 [原始调研记录](data/upstream.lock.json)与[最初交接包的文件清单](data/SHA256SUMS.original)仅作历史存档。它们描述早期材料，不参与当前构建、测试或校验。
 
 <details>
-<summary>展开第 1 至 8 章的课程资料与逐文件链接</summary>
+<summary>展开第 1 至 9 章的课程资料与逐文件链接</summary>
 
 ### ch1　裸机启动
 
@@ -131,5 +136,9 @@ git -C rCore show ch8-rattle:verification/proofs/Deadlock.antt
 [原版源码](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/tree/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530) · [Guide](https://learningos.cn/rCore-Tutorial-Guide/chapter8/index.html) · [Makefile](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/Makefile) · [Cargo](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/Cargo.toml) · [Rust 版本](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/rust-toolchain.toml) · [目标与链接](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/.cargo/config.toml)
 
 [`boards/qemu.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/boards/qemu.rs) · [`fs/pipe.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/fs/pipe.rs) · [`main.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/main.rs) · [`sync/condvar.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/condvar.rs) · [`sync/deadlock.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/deadlock.rs) · [`sync/mod.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/mod.rs) · [`sync/mutex.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/mutex.rs) · [`sync/semaphore.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/semaphore.rs) · [`syscall/fs.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/fs.rs) · [`syscall/mod.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/mod.rs) · [`syscall/process.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/process.rs) · [`syscall/sync.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/sync.rs) · [`syscall/thread.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/thread.rs) · [`task/manager.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/task/manager.rs) · [`task/mod.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/task/mod.rs) · [`task/process.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/task/process.rs) · [`timer.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/timer.rs) · [`trap/mod.rs`](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/trap/mod.rs)
+
+### ch9　中断与设备
+
+[原版源码](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/tree/1e2b177c96fc48b900df8234dfba22c066b78fbb) · [Trap](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/tree/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/trap) · [驱动](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/tree/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers) · [网络](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/tree/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/net) · [本地参考修正及验证](12-ch9-design.md)
 
 </details>

@@ -301,9 +301,33 @@ make -C rCore/os check-pipe
 
 可用 `python3 -B rCore/verification/qemu.py` 单独运行差分与 RV64 用例。模型假设、参考行为及回收差异见[第八章说明](11-ch8-design.md)。
 
-## ch9　设备与网络计划
+## ch9　中断、设备与网络
 
-- **环境**　使用分支内的 `user-ch9/`。QEMU 需要 VirtIO 和用户模式网络，预留 UDP 6200、TCP 6201。用户测试用 `make -C rCore/os run TEST=1`，图形入口用 `make -C rCore/os run GUI=on`。
-- **待梳理**　先确定设备、驱动、中断、网络和用户交互的边界，再补充规格。现有 42 项局部规格覆盖第 1 至 8 章。
+使用分支内的 `user-ch9/`。无需准备外部 `user/`。交互启动使用 QEMU virt、VirtIO 和用户模式网络，预留宿主 UDP 6200、TCP 6201。无窗口模式使用串口，即使不打开图形窗口也会初始化 GPU。
+
+```bash
+git -C rCore switch ch9-rattle
+make -C rCore/os run
+make -C rCore/os run TEST=1
+make -C rCore/os run GUI=on
+```
+
+三条启动命令分别执行。默认进入 `>> ` 提示符，可输入 `hello_world`。`TEST=1` 启动用户测试并在完成后关机。图形模式需要桌面会话。已缓存工具和依赖时可追加 `OFFLINE=1`。
+
+```bash
+make -C rCore/os dual
+make -C rCore/os check
+make -C rCore/os check-bss check-trap check-block
+```
+
+| 检查 | 复现结果 |
+| --- | --- |
+| 正式验证 | `make verify` 生成非空的 `os/target/verification/verified/ch9.mir`，无额外公理。`make mir` 只生成前端产物。 |
+| `check-host` | 拒绝 57 项变异，35 项共享 Rust 测试和打包器的 `efs_test` 通过。 |
+| `check-qemu` | 两个内核核对同一份 59 项应用清单。按顺序检查 43 次用户测试，34 次正常退出，9 次返回预期负值。`sleep_simple` 在清单中出现两次。 |
+| 交互设备 | QMP 注入键盘和鼠标事件，比较输入次序与 1280×800 全帧。UDP 往返使用本地 26099 端口，HTTP 检查 `/` 和 `/close`，使用动态本地端口。 |
+| GDB | 核对 BSS 两侧哨兵、用户态和内核态两种保存帧、内核时钟与外部中断返回，以及异步读写的描述符、token、状态和数据。 |
+
+`check-qemu` 从本地 `ch9` 或 `origin/ch9` 导出参考内核。默认 shell 和测试入口分别打包为 32 MiB 镜像，两边使用相同起点的独立可写副本。只运行交互设备检查可执行 `python3 -B rCore/verification/qemu.py --devices-only`。详见[中断与设备设计](12-ch9-design.md)。
 
 每章按[记录模板](templates/evidence.md)整理真实调用、证明目标、场景与缺口。文件系统测试注明镜像起点和是否在同一会话运行。缺少应用或设备时，单独记录未运行的场景。

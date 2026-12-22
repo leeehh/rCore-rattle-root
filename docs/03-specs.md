@@ -2,7 +2,7 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格，均已在函数前提和平台契约下验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。系统性质按已证明的范围单独标为 `partial`。`stage` 保留原规划中的开发顺序。
+**第 1 至 9 章共 51 项局部规格，均已在函数前提和平台契约下验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。系统性质按已证明的范围单独标为 `partial`。`stage` 保留原规划中的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
@@ -389,3 +389,79 @@ git -C rCore show ch8-rattle:verification/proofs/Deadlock.antt
 - **前提**　时钟单调，一次检查使用固定毫秒快照。堆顶为最早期限，每次取出只消费一个登记，取消以线程实例为准。
 - **已证**　`millis` 将计数器读数除以 12500。对任意一项登记，若它仍在堆中且期限不晚于快照，`drain` 将其移除并交付一次。未来项保持原状，已取消项不会再次交付。
 - **反例与边界**　同一时刻到期的多项允许任意先后。同一快照再次检查不能重复交付。时钟中断是否及时到达、就绪线程何时运行依赖环境。
+
+## ch9　中断、异步 I/O 与网络
+
+[第九章设计](12-ch9-design.md) 说明 RV64 驱动、共享 Rust 和验证模型的分工。以下按实际调用路径列出规格。原版链接指向课程版本，运行对照使用修正了设备接线和 DMA 生命周期的本地 `ch9`。
+
+### C9.1　启动与异步开关 · 已验证
+
+`os/src/kernel/boot.rs` · `os/src/kernel/bss.rs` · `verification/properties/memory.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/main.rs) · 边界 B、M、S
+
+- **前提**　单 hart，链接器给出有效的半开 BSS 区间。启动 HAL 的每个操作成功后才返回。
+- **已证**　清零区间内字节，保留观察到的区间外字节。先读取设备树再激活内存，依次初始化 UART、日志、GPU、键鼠、Trap、定时器和 PLIC。挂载与加载 initproc 完成后才开启异步块 I/O。
+- **反例与边界**　删掉 create_init 会违反 enable_async 的前提。空 BSS 不执行写入。设备树解析与实际启动顺序由平台和 GDB 共同核对。
+
+### C9.2　两种 Trap 与定时唤醒 · 已验证
+
+`os/src/kernel/trap.rs` · `os/src/kernel/timer.rs` · `os/src/kernel/syscall.rs` · `verification/properties/trap.rt` · `verification/properties/timer.rt` · `verification/properties/syscall.rt` · `verification/proofs/Trap.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/trap/mod.rs) · 边界 H、M、S
+
+- **前提**　中断来自合法的特权级，保存现场与时钟有效，频率至少为 1000 Hz，设定下次中断的加法可表示。
+- **已证**　时钟中断先重设定时器并交付快照内到期项，仅从用户态进入时请求让出。外部中断进入设备分派。ECALL 前移 PC 四字节，读取 a7 及 a0 至 a2。嵌套屏蔽只在最外层恢复原 SIE。
+- **反例与边界**　将内核时钟分支改为可抢占，或把到期比较改成严格小于都会失败。汇编保存与恢复分别用 37 字和 34 字现场检查。
+
+### C9.3　PLIC 配置与同号完成 · 已验证
+
+`os/src/kernel/interrupt.rs` · `verification/properties/interrupt.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/boards/qemu.rs) · 边界 H、I
+
+- **前提**　QEMU virt 的槽位与 MMIO 匹配。hart 0 的控制器可用，claim 给出当前待处理源，处理函数正常返回。
+- **已证**　先配置 S/M 阈值 0 和 1，再以优先级 1 启用 5、6、8、10，最后开放外部中断。四个源分别交给鼠标、键盘、磁盘和 UART，处理后按领取的编号完成。
+- **反例与边界**　遗漏键盘使 unmask 的前提不成立。未知源不执行 complete，实际入口保持 panic。GPU 和网卡未纳入这四个中断源。
+
+### C9.4　连续 DMA 页与释放范围 · 已验证
+
+`os/src/kernel/dma.rs` · `verification/properties/dma.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/bus/virtio.rs) · 边界 M、D
+
+- **前提**　请求的页数非零，页号可用 44 位表示，平台提供对应连续页并在设备使用期间持有它们。
+- **已证**　分配成功等价于 current + pages < end，失败时游标不变。生成的页号降序排列，最低页乘 4096 为物理基址，升序释放第 i 页对应基址加 4096 × i。
+- **反例与边界**　恰好触及上界仍要拒绝。实际帧持有、设备停止访问的时刻和物理连续性依赖平台。
+
+### C9.5　异步块请求与描述符 · 已验证
+
+`os/src/kernel/block.rs` · `verification/properties/block.rt` · `verification/proofs/Block.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/block/virtio_blk.rs) · 边界 M、D、I、S
+
+- **前提**　控制器拥有连续两页，空闲槽存在。提交使用有效的 512 字节缓冲区、独立响应字节和不与其他在途区域冲突的 DMA 地址。
+- **已证**　五条三描述符链使用头号 0、3、6、9、12。同步分支等待完成。异步分支提交后按 token 登记，再解锁、切换、检查响应。完成路径只通知弹出项对应的等待者。
+- **反例与边界**　改错 token、跳过释放锁或切换、缩短请求头间距会违反契约。设备是否完成和线程何时恢复取决于环境。
+
+### C9.6　UART、键鼠与事件编码 · 已验证
+
+`os/src/kernel/input.rs` · `os/src/kernel/fifo.rs` · `verification/properties/input.rt` · `verification/proofs/Input.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/input/mod.rs) · 边界 H、I、S
+
+- **前提**　每个输入源有独立队列。一次选择的输入是实际读取的非空状态，具体队列操作满足 Inbox 契约。
+- **已证**　非空批次请求一次通知。event_get 优先选择键盘，键盘空时检查鼠标。事件类型、代码与值按 16、16、32 位无损拼接。key_pressed 观察 UART 字符队列。
+- **反例与边界**　两个输入队列都有事件时先返回键盘。编码为全零的合法事件与空队列返回值相同，不能由 0 推断设备没有事件。
+
+### C9.7　显存线性映射与刷新 · 已验证
+
+`os/src/kernel/gpu.rs` · `os/src/kernel/mm/pte.rs` · `os/src/kernel/mm/walk.rs` · `verification/properties/gpu.rt` · `verification/properties/walk.rt` · `verification/proofs/Gpu.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/drivers/gpu/mod.rs) · 边界 M、I
+
+- **前提**　显存由设备持续持有，用户目标区间空闲。页表组合证明要求两级父节点链接有效，待写叶槽为空。
+- **已证**　非空、按页对齐且位于内核 RAM 范围内的显存可映射到用户 0x10000000。任意区间内字节经三级翻译落在设备基址加相同偏移处，叶权限为 V/U/R/W。共享页在 fork 时免复制，刷新保留映射。
+- **反例与边界**　错开对齐、越过内存上界时返回失败，平台保留断言。添加执行权限会违反 map 前提。屏幕像素通过 QEMU 实测。
+
+### C9.8　端点选择与监听消费 · 已验证
+
+`os/src/kernel/net/mod.rs` · `verification/properties/net.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/net/socket.rs) · 边界 I、S
+
+- **前提**　表的长度和槽位在查找期间稳定，解析得到的 IPv4 和端口代表实际收到的报文。
+- **已证**　按远端 IP、本地端口、远端端口组成的键选择最小匹配下标。未命中返回表长。监听端口只匹配已登记的接收者，消费后同一登记不能重复使用。
+- **反例与边界**　本地与远端端口对调或消费后仍保持已登记状态会失败。重复端点的行为遵循首次匹配，不保证端点全局唯一。
+
+### C9.9　网络动作与报文交付 · 已验证
+
+`os/src/kernel/net/mod.rs` · `os/src/kernel/fifo.rs` · `verification/proofs/Net.antt` · `verification/properties/net.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/1e2b177c96fc48b900df8234dfba22c066b78fbb/os/src/net/mod.rs) · 边界 I、M、S
+
+- **前提**　网卡收发、协议解析和报文标识正确，读偏移不超过报文长度，队列有插入空间。
+- **已证**　区分 SYN、FIN、纯 ACK 和数据动作。推入队尾、取出队首，空队列保持不变。多段读取的累计偏移等于总容量与报文剩余长度中较小者加起点。
+- **反例与边界**　短缓冲只取得报文前缀，槽位复用重置历史。证明不包括 TCP 重传、完整连接状态机或必然到达。
