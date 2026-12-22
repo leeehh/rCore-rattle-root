@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [运行步骤](01-reproduction.md) · [双编译框架](02-dual-build.md) · [规格索引](data/specs.json)
 
-**当前进度**　前六章已接入双编译。第一章验证启动与退出请求，第二章验证批处理和应用交接，第三章验证调度、系统调用和单 hart 现场切换，第四章增加 Sv39、物理帧归属和跨页访问。第五章引入进程树、动态调度和镜像生命周期，在同一条合法有限迁移上关联 S2、S3 和 S4。第六章加入 VirtIO、easy-fs 和文件描述符，S5 在同一条有限轨迹上关联进程、目录、打开对象与用户访问。结论范围见[系统性质](04-system.md)。
+**当前进度**　前七章已接入双编译。第一章验证启动与退出请求，第二章验证批处理和应用交接，第三章验证调度、系统调用和单 hart 现场切换，第四章增加 Sv39、物理帧归属和跨页访问。第五章引入进程树、动态调度和镜像生命周期，在同一条合法有限迁移上关联 S2、S3 和 S4。第六章加入 VirtIO、easy-fs 和文件描述符，S5 在同一条有限轨迹上关联进程、目录、打开对象与用户访问。第七章增加参数栈、管道和信号，S6 证明 FIFO 与排空条件，S7 关联备份现场和用户态恢复。结论范围见[系统性质](04-system.md)。
 
 ## 从哪里开始
 
@@ -27,9 +27,10 @@ git -C rCore show ch3-rattle:verification/README.md
 git -C rCore show ch4-rattle:verification/README.md
 git -C rCore show ch5-rattle:verification/README.md
 git -C rCore show ch6-rattle:verification/README.md
+git -C rCore show ch7-rattle:verification/README.md
 ```
 
-若章节分支只有远程跟踪引用，可用 `origin/ch1-rattle:verification/README.md` 这样的写法。正式构建需要本地 `main`，第二章差分回归还会读取本地 `ch2`，第三至六章分别读取本地 `ch3`、`ch4`、`ch5`、`ch6` 或相应的远程跟踪引用。
+若章节分支只有远程跟踪引用，可用 `origin/ch1-rattle:verification/README.md` 这样的写法。正式构建需要本地 `main`，第二章差分回归还会读取本地 `ch2`，第三至七章分别读取本地 `ch3`、`ch4`、`ch5`、`ch6`、`ch7` 或相应的远程跟踪引用。
 
 ## 各章实现与检查
 
@@ -41,6 +42,7 @@ git -C rCore show ch6-rattle:verification/README.md
 | `ch4-rattle` | C4.1 至 C4.7。共享地址翻译、帧分配、映射与撤销、跨页读写、ELF 和现场切换。AnTT 组合任务与帧的归属。 | 38 个反例、27 项宿主测试，QEMU 对照 8、11、21 个应用，额外的跨页写回用例，GDB 观察清零和三个用户根的交接。 |
 | `ch5-rattle` | C5.1 至 C5.6。fork、exec、spawn、stride、退出与接管、waitpid 及映射回滚。AnTT 连接进程身份、恢复现场与帧归属。 | 55 个反例、38 项宿主测试。QEMU 对照 19 和 43 个 ELF，另测跨页访问、PID 复用、内存耗尽和镜像替换。GDB 观察 idle、动态栈与换根。 |
 | `ch6-rattle` | C6.1 至 C6.5。位图、文件数据与索引、目录和硬链接、打开对象与 FD 表。AnTT 证明设备写入隔离、文件身份和偏移的条件性质。 | 60 项宿主测试。QEMU 核对 24 和 53 个 ELF 的目录清单、命令与子进程退出码。另测 284 块文件写读及删除后的位图。GDB 观察 VirtIO 读写。 |
+| `ch7-rattle` | C7.1 至 C7.5。参数传递、管道、dup、信号、Trap 现场恢复，S6 和 S7。 | 74 项宿主测试，35 和 65 个 ELF 的两组 QEMU 回归。GDB 检查 37 个现场字和用户页表。 |
 
 第二章的标准输入是 7 个应用。前三个应用依次触发 1 次存储访问故障和 2 次非法指令。其余 4 个应用各自写入后退出，合计 61 次 write、4 次 exit。最后只提交一次成功退出命令 `0x5555`。这组数据对应默认测试集，其他合法输入由函数契约的前置条件限定。
 
@@ -66,19 +68,24 @@ git -C rCore show ch6-rattle:verification/README.md
 
 从[第六章模型与证明](09-ch6-design.md)进入 `os/src/kernel/fs/`，沿 read 或 write 跟到 `easy-fs/src/verified/` 和 `os/src/kernel/block.rs`。对照 `verification/properties/files.rt` 中的短读与跨页写回，再读 `verification/specs/Files.antt` 和 `verification/proofs/IoSystem.antt` 中的 `Run`、`projections` 与 `io_byte`。FD 槽属于进程，偏移属于打开对象，文件身份由 inode 编号和挂载期间的代次共同确定。
 
+## 如何阅读第七章
+
+从[第七章模型与证明](10-ch7-design.md)进入 `os/src/kernel/argv.rs`、`fs/pipe.rs`、`record.rs` 和 `signal.rs`。管道沿 `verification/properties/pipe.rt` 到 `verification/proofs/Pipe.antt`。信号沿 `os/src/platform/trap/mod.rs` 到 `verification/properties/signal.rt`、`verification/proofs/Recipients.antt` 和 `Signal.antt`。本章重新执行 `./scripts/setup-user.sh` 会修正 SIGSTOP 编号和跨进程信号测试的发送时序。
+
 ## 文档导航
 
 | 文件 | 内容 |
 | --- | --- |
-| [01 构建与复现](01-reproduction.md) | 子模块、编译器、前六章命令和后续各章运行场景 |
+| [01 构建与复现](01-reproduction.md) | 子模块、编译器、前七章命令和后续各章运行场景 |
 | [02 双编译与模块化验证](02-dual-build.md) | 共享源码、HAL、标注转换、证明入口和正式 MIR |
 | [03 内核规格与证明进度](03-specs.md) · [JSON](data/specs.json) | 第 1 至 8 章的 42 项局部规格、边界和实现路径 |
-| [04 系统性质](04-system.md) | S1 至 S5 的实际结论与其余系统目标的证明计划 |
+| [04 系统性质](04-system.md) | S1 至 S7 的实际结论与其余系统目标的证明计划 |
 | [05 系统调用](05-syscalls.md) | 逐章分发差异、已验证的调用与失败路径 |
 | [06 资料索引](06-sources.md) | 当前源码、章节证明、工具文档和历史资料 |
 | [07 第四章模型与证明](07-ch4-design.md) | Sv39、页帧、Trap 交接、用户缓冲区与 S2、S3 组合证明 |
 | [08 第五章进程模型与证明](08-ch5-design.md) | 进程代次、动态栈、镜像替换与 S2 至 S4 的组合证明 |
 | [09 第六章文件系统模型与证明](09-ch6-design.md) | VirtIO 与 DMA、easy-fs、文件身份、C6.1 至 C6.5 与 S5 的证明边界 |
+| [10 第七章进程间通信与信号](10-ch7-design.md) | 参数传递、管道、信号、S6 和 S7 的证明边界及运行证据 |
 | [章节记录模板](templates/evidence.md) | 记录调用路径、验证结果、反例与尚未覆盖的部分 |
 
-第 7 至 9 章已有参考分支，验证工作待推进。现有规格目录覆盖到第 8 章，第 9 章的网络与设备部分另行梳理。
+第 8 至 9 章已有参考分支，验证工作待推进。现有规格目录覆盖到第 8 章，第 9 章的网络与设备部分另行梳理。

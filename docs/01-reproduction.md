@@ -222,17 +222,48 @@ make -C rCore/os run
 
 `make check` 的 QEMU 回归也可单独执行 `python3 -B rCore/verification/qemu.py`。证明假设、实现差异和实测范围见[第六章说明](09-ch6-design.md)。
 
+## ch7　进程间通信与信号
+
+```bash
+git -C rCore switch ch7-rattle
+./rCore/scripts/setup-user.sh
+make -C rCore/os run
+```
+
+在 `>> ` 提示符下依次输入以下命令。通过 `Ctrl+A` 再按 `x` 退出 QEMU。
+
+```text
+ch7b_pipetest
+ch7b_pipe_large_test
+ch2b_hello_world > audit7
+ch7b_cat audit7
+ch7b_sig_tests
+ch7b_usertest
+```
+
+默认 `CHAPTER=7 TEST=7 BASE=1`。首次进入本章时，即使已准备好前六章的 `user/`，也应重新执行脚本。它会用 `scripts/user-ch7.patch` 将 `kernel_sig_test_ignore` 传给 `kill` 的参数修正为 19，保留传给 `sigprocmask` 的掩码。补丁还为跨进程信号测试加上就绪通知和投递确认，避免子进程提前退出。第二次执行会跳过已应用的补丁。
+
+```bash
+make -C rCore/os mir
+make -C rCore/os verify
+make -C rCore/os check RCORE_CHECK_JOBS=8
+make -C rCore/os check-bss check-trap check-block check-signal
+make -C rCore/os check-pipe
+```
+
+| 检查 | 结果与判定 |
+| --- | --- |
+| 双编译 | `verified/ch7.mir` 无额外公理。106 项变异检查，74 项宿主测试，另含 easy-fs 与打包器的测试。 |
+| QEMU 差分 | 本地 `ch7` 或 `origin/ch7` 与当前内核共用同一组用户程序，分开写磁盘副本。基础镜像含 35 个 ELF，执行 13 条命令。扩展镜像含 65 个 ELF，执行 12 条命令。逐项核对子进程退出状态，故意访存错误的程序预期为 `-11`。 |
+| 管道压力测试 | `check-pipe` 使用单独的基础镜像，运行 1000 轮 `ch7b_pipe_large_test`，逐轮检查完成标志和双方的字节和。 |
+| 临时探针 | 复测进程与文件，另检查跨页参数、重定向、97 字节管道字节序、EOF、屏蔽、延后投递、SIGILL、僵尸进程与 PID 复用。 |
+| GDB | 在启动、Trap 与块设备检查之外，`check-signal` 观察 SIGUSR1 处理函数接收编号 10。返回时验证 `a0 = 1024`、原 ECALL 的下一条 PC、37 个现场字与用户页表。 |
+
+`ch7_usertest` 的扩展列表为空，因此回归仍检查 `ch6_usertest` 的 27 个和 `ch7b_usertest` 的 16 个子进程。详细范围见[第七章](10-ch7-design.md)。
+
 ## 后续章节计划
 
-以下是第 7 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
-
-### ch7　进程间通信
-
-参考文件　`os/src/fs/pipe.rs`、`os/src/syscall/fs.rs`、`os/src/syscall/process.rs`
-
-- **变化**　32 字节环形缓冲、读写端、fork 与 dup 共享、重定向及信号路径。`ch7b_initproc` 由镜像启动。管道满写或空读且存在写者时释放借用并让出 CPU。最后写端消失且数据读尽才能按 EOF 返回。
-- **验收**　运行 `ch7b_pipetest` 和 `ch7b_pipe_large_test`，核实关闭时的残余读取、跨轮环绕和字节守恒。执行 `ch2b_hello_world > audit7` 后用 `ch7b_cat audit7` 读取，确认 FD 1 重绑定。信号另采屏蔽、待处理与恢复事件。
-- **先证明**　C7.1–C7.5。源码在检查请求长度前可能先等待，零长操作不可先验承诺立即完成。没有读端时不擅自加入 EPIPE。正长度请求的安全性可先于完成性证明。
+以下是第 8 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
 
 ### ch8　内核线程与同步
 

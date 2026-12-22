@@ -2,7 +2,7 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格。前六章 30 项已在平台契约下验证，第 7 至 8 章 12 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
+**第 1 至 8 章共 42 项局部规格。前七章 35 项已在平台契约下验证，第 8 章 7 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
@@ -13,6 +13,7 @@ git -C rCore show ch3-rattle:verification/proofs/Scheduler.antt
 git -C rCore show ch4-rattle:verification/proofs/Isolation.antt
 git -C rCore show ch5-rattle:verification/proofs/System.antt
 git -C rCore show ch6-rattle:verification/proofs/IoSystem.antt
+git -C rCore show ch7-rattle:verification/proofs/Signal.antt
 ```
 
 下文路径相对于对应的 `rCore` 分支。在相应分支的 `os/` 下运行 `make verify` 做正式证明。运行 `make check` 还会执行 `verification/run.py` 中的变异测试，逐项检查错误实现是否在指定目标上被拒绝。
@@ -285,45 +286,47 @@ git -C rCore show ch6-rattle:verification/proofs/IoSystem.antt
 
 ## ch7　通信与信号
 
-### C7.1　环形缓冲 · 先证
+`ch7-rattle` 扩展 `IoSystem.Run` 的端点动作，用 `Signal.During` 描述用户信号处理期间的事件。另由 `kernel/argv.rs` 和 `verification/proofs/Argv.antt` 检查参数数组、栈内指针和终止字节。参见[第七章](10-ch7-design.md)。
 
-[os/src/fs/pipe.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/438c78ca687e52efb4ad585ceda4520ba64cddab/os/src/fs/pipe.rs)　｜　边界 S
+### C7.1　环形缓冲 · 已验证
 
-- **前提**　容量 32，头尾合法，Full 与 Empty 用状态区分。
-- **要证**　可读加可写恒为 32。非满追加一个字节，非空取走队首，环绕保持 FIFO，未读取序列等于已写流去掉已读前缀。
-- **反例或边界样例**　头尾相同将满判为空，写满后取一再写一。
+`os/src/kernel/fs/pipe.rs` · `os/src/hal/fs.rs` · `verification/platform/fs/pipe.rt`
 
-### C7.2　阻塞、短读与 EOF · 组装
+- **前提**　容量 32，head < 32，used ≤ 32，入环有空位，出环有数据。
+- **已证**　可读量与可写量之和为 32。入环保留旧前缀，出环取队首并保留后缀。回绕保持 FIFO。
+- **反例与边界**　写满取一再写一，漏掉存储或错误推进头指针会破坏契约。
 
-[os/src/fs/pipe.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/438c78ca687e52efb4ad585ceda4520ba64cddab/os/src/fs/pipe.rs)　｜　边界 S、M
+### C7.2　阻塞、短读与 EOF · 已验证
 
-- **前提**　先取正长度、有效缓冲，写端存活以实际引用计，切换不持内部借用。
-- **要证**　空且可再写时让出，满写让出。关闭最后写端仍须先排空，之后按已读量返回。只断言已完成动作的字节序，不保证所有请求结束。
-- **反例或边界样例**　父关写端而子仍持有。有残余直接报 EOF。零长空读用于探边界。
+`os/src/kernel/fs/pipe.rs` · `os/src/platform/syscall/fs.rs` · `verification/properties/pipe.rt`
 
-### C7.3　pipe、dup 与 close · 先证
+- **前提**　正长度请求，方向正确，用户缓冲有效，写端存活由实际引用给出，让出前释放借用。
+- **已证**　空且有写者时读等待，满写等待。单步等待不改变进度。最后一个写端消失后继续排空，再返回累计读量。证明已完成动作的字节序。
+- **反例与边界**　父进程关闭写端但子进程仍持有。请求 112 字节时读出 97 字节，下一次读取返回 0。
 
-[os/src/syscall/fs.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/438c78ca687e52efb4ad585ceda4520ba64cddab/os/src/syscall/fs.rs)　｜　边界 S、M
+### C7.3　pipe、dup 与 close · 已验证
 
-- **前提**　写回两项的用户范围合法，FD 资源可用。
-- **要证**　读写端先后占用可用槽，不能相同。dup 复制引用到新的最小可用槽，close 只撤一个引用。继承的端点计入存活性。
-- **反例或边界样例**　释放 FD 1 后重定向仍写终端。复制写端未计入存活。
+`os/src/kernel/fs/pipe.rs` · `os/src/kernel/fs/fd.rs` · `os/src/kernel/record.rs`
 
-### C7.4　信号置位与屏蔽 · 组装
+- **前提**　FD 资源充足，端点身份新鲜且不同，页表稳定，单线程进程在阻塞期间保留 FD。
+- **已证**　预检整段输出后依次发布读写端，两槽不同。dup 共享对象并选最小空槽，close 仅清一个槽。fork、exec 和退出遵守端点生命周期。
+- **反例与边界**　第二页只读时用户记录与 FD 表不变。重定向复用 FD 0 或 1。最后一个写者退出后读端才能排空。
 
-[os/src/syscall/process.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/438c78ca687e52efb4ad585ceda4520ba64cddab/os/src/syscall/process.rs)　｜　边界 S、H
+### C7.4　信号置位与屏蔽 · 已验证
 
-- **前提**　进程表有效、信号编号合法且移位有定义，用户结构有效。
-- **要证**　给目标 pending 插入相应位，重复待处理或目标不存在按分支失败。合法换掩码返回旧值。屏蔽状态与待处理集合分开记。
-- **反例或边界样例**　错误直用编号作掩码，换掩码清掉待处理位。
+`os/src/kernel/signal.rs` · `os/src/kernel/record.rs` · `os/src/platform/task/manager.rs`
 
-### C7.5　信号返回路径 · 组装
+- **前提**　活进程索引符合发布和退出事件，用户地址翻译和动作表读写满足契约。
+- **已证**　索引匹配活进程代次。移位前检查编号，重复置位失败且状态不变。替换屏蔽字返回旧值并保留 pending。动作交换失败不更改表和输出。
+- **反例与边界**　掩码当作编号，跨页或重叠动作记录，退出后回收前发送信号，PID 复用。
 
-[os/src/trap/mod.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/438c78ca687e52efb4ad585ceda4520ba64cddab/os/src/trap/mod.rs)　｜　边界 S、H
+### C7.5　信号返回路径 · 已验证
 
-- **前提**　有可用的处理动作与保存现场，当前信号可递送，排除未建模嵌套。
-- **要证**　分开检查处理前后用户 PC、参数、已备份 Trap 现场和 sigreturn 恢复。验证动作模型和真实返回写回的连接。
-- **反例或边界样例**　处理返回后跳回处理函数，或 a0 被系统调用返回覆盖。
+`os/src/kernel/signal.rs` · `os/src/kernel/trap.rs` · `verification/properties/signal.rt`
+
+- **前提**　用户信号处理不嵌套，原镜像仍存活，有有效备份，当前用户态和返回页表满足恢复门控条件。
+- **已证**　投递时备份完整现场，仅改 sepc 和 a0。sigreturn 一次性恢复备份并返回原 a0。重新扫描允许直接返回时保持用户根和原寄存器现场。
+- **反例与边界**　重复 sigreturn、新信号延后、处理期间 exec、屏蔽字 1024 经统一写回后仍为原值。
 
 ## ch8　线程与资源
 

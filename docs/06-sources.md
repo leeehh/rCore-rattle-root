@@ -19,7 +19,8 @@
 | 第六章 | [文件系统模型与证明](09-ch6-design.md) · `ch6-rattle:os/src/kernel/fs/` · `ch6-rattle:easy-fs/src/verified/` · `ch6-rattle:verification/proofs/IoSystem.antt` |
 | 第六章的设备与存储 | `ch6-rattle:os/src/kernel/block.rs` · `verification/proofs/` 下的 `Device.antt`、`Storage.antt`、`Directory.antt` 和 `Files.antt` · `verification/block_gdb.py` |
 | 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) |
-| 运行证据 | [前六章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
+| 第七章 | [通信与信号](10-ch7-design.md) · `ch7-rattle:os/src/kernel/` 下的 `argv.rs`、`fs/pipe.rs`、`record.rs`、`signal.rs` 和 `trap.rs` · `verification/proofs/` 下的 `Pipe.antt`、`Recipients.antt` 和 `Signal.antt` |
+| 运行证据 | [前七章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
 
 从外层仓库根目录查看本地代码。若尚未创建某个本地分支，查看时可使用带 `origin/` 前缀的远程跟踪引用。
 
@@ -43,6 +44,8 @@ git -C rCore show ch6-rattle:easy-fs/src/verified/inode.rs
 git -C rCore show ch6-rattle:verification/specs/Files.antt
 git -C rCore show ch6-rattle:verification/proofs/IoSystem.antt
 git -C rCore show ch6-rattle:verification/proofs/Device.antt
+git -C rCore show ch7-rattle:verification/proofs/Pipe.antt
+git -C rCore show ch7-rattle:verification/proofs/Signal.antt
 ```
 
 ## Rattle、AnTT 和 Rust
