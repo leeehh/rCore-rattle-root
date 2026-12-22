@@ -2,7 +2,7 @@
 
 [回到交接书](handoff.md) · [系统级组装](04-system.md) · [机器可读目录](data/specs.json)
 
-**第 1 至 8 章共 42 项局部规格。前七章 35 项已在平台契约下验证，第 8 章 7 项待验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。`planned` 表示候选，“先证”和“组装”是建议的开发顺序。
+**第 1 至 8 章共 42 项局部规格，均已在函数前提和平台契约下验证。** 每项的 `status` 记录进度。`verified` 覆盖共享 Rust 代码的契约和相应模型，汇编、实际设备和 RV64 机器码的边界见[双编译方案](02-dual-build.md)。系统性质按已证明的范围单独标为 `partial`。`stage` 保留原规划中的开发顺序。
 
 [规格索引](data/specs.json) 中的 `anchor` 和 `source` 保留原版代码位置。`evidence` 列出实际分支中的实现、证明和测试路径。可在项目根目录直接查看，无需切换分支。
 
@@ -14,6 +14,8 @@ git -C rCore show ch4-rattle:verification/proofs/Isolation.antt
 git -C rCore show ch5-rattle:verification/proofs/System.antt
 git -C rCore show ch6-rattle:verification/proofs/IoSystem.antt
 git -C rCore show ch7-rattle:verification/proofs/Signal.antt
+git -C rCore show ch8-rattle:verification/proofs/Sync.antt
+git -C rCore show ch8-rattle:verification/proofs/Deadlock.antt
 ```
 
 下文路径相对于对应的 `rCore` 分支。在相应分支的 `os/` 下运行 `make verify` 做正式证明。运行 `make check` 还会执行 `verification/run.py` 中的变异测试，逐项检查错误实现是否在指定目标上被拒绝。
@@ -330,58 +332,60 @@ git -C rCore show ch7-rattle:verification/proofs/Signal.antt
 
 ## ch8　线程与资源
 
-### C8.1　线程队列与等待 · 先证
+`ch8-rattle` 将调度单位改为线程。同一进程内的线程共享页表、文件表、信号和同步对象。线程分别拥有 Trap 页、内核栈和待恢复的现场。下列契约与 AnTT 定理共同支持 [S8 和 S9](04-system.md)，运行时的引用管理、等待队列与时钟假设见[第八章](11-ch8-design.md)。
 
-[os/src/task/manager.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/task/manager.rs)　｜　边界 S
+### C8.1　线程队列与等待 · 已验证
 
-- **前提**　同一进程 TID 对应有效槽，队列无重复，事件间串行。
-- **要证**　Ready 按 FIFO，阻塞不参与选择，唤醒至多入队一次。waittid 对自身/空槽、未退出、已退出分别处理。回收后槽清空。
-- **反例或边界样例**　重复唤醒。等待自身。越界 TID 不得默认一定返回错误码。
+`os/src/kernel/task.rs` · `verification/proofs/Switch.antt` · `verification/properties/thread.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/task/manager.rs) · 边界 S、M、H
 
-### C8.2　互斥锁与交接 · 组装
+- **前提**　就绪队列无重复且恰好包含可调度线程，阻塞登记与唤醒匹配，`waittid` 的目标下标在当前进程的槽表内。
+- **已证**　首次恢复的 PC、SP、a0 和 sscratch 分别匹配入口、线程栈顶、参数和该 TID 的 Trap 页地址。`fetch` 取队首并保持余项顺序，阻塞线程不能被选中，匹配的唤醒消耗一次登记。`task::wait` 对自身或空槽返回 `-1`，未退出返回 `-2`，仅对已退出的其他线程给出清槽标志和原退出码。
+- **反例与边界**　退出码本身也能是 `-1` 或 `-2`，内核用单独的标志决定清槽。退出时即归还 TID，复用可覆盖尚未读取的退出码。越界索引可 panic。
 
-[os/src/sync/mutex.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/mutex.rs)　｜　边界 S
+### C8.2　互斥锁与交接 · 已验证
 
-- **前提**　非递归，持有者释放，单核临界区无干扰。
-- **要证**　自旋型争用让出重试，阻塞型按队列等待。有等待者时直接交接给队首并保持占用。无等待者才解锁。任一时刻至多一个逻辑所有者。
-- **反例或边界样例**　先把锁置空再唤醒导致第三者抢入。
+`os/src/kernel/sync.rs` · `os/src/platform/sync/mutex.rs` · `verification/proofs/Sync.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/mutex.rs) · 边界 S
 
-### C8.3　信号量 · 组装
+- **前提**　锁非递归，由持有者释放。等待者身份唯一且入队有空间。单 hart 上内核临界区不被抢占。
+- **已证**　锁空闲时授予当前线程。自旋型争用让出再试，阻塞型争用排到队尾。释放时若有等待者，直接交给队首并保持占用。`exclusive` 证明从空锁开始的任意合法有限轨迹中，每一步至多有一名所有者。
+- **反例与边界**　队首获授后即使尚未运行，第三个线程也不能取得这把锁。只有空队列释放才清除占用位。
 
-[os/src/sync/semaphore.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/semaphore.rs)　｜　边界 S
+### C8.3　信号量 · 已验证
 
-- **前提**　请求与唤醒协作，计数不溢出，等待者未被异步删除。
-- **要证**　被接纳的 down 先减，负则入队阻塞。up 增一，若新值≤0 交付给一个等待者。在稳定状态等待数=max(0,−count)。
-- **反例或边界样例**　count 由 -1 到 0 时漏唤醒或唤醒两人。
+`os/src/kernel/sync.rs` · `os/src/platform/sync/semaphore.rs` · `verification/proofs/Sync.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/semaphore.rs) · 边界 S
 
-### C8.4　条件变量 · 组装
+- **前提**　初值在有符号 64 位非负范围内，增减不溢出，等待队列有空间，等待者没有被异步移除。
+- **已证**　用 `c` 表示有符号计数，内核保存 `c + 2^63`。获准的 `down` 先减一，结果为负就入队。`up` 增一后若 `c ≤ 0` 就交给队首。稳定状态下等待数为 `max(0, −c)`，可用数为 `max(0, c)`。
+- **反例与边界**　从 `-1` 增至 0 仍须唤醒一人。允许其他线程发出 `up`，可用量与持有量之和未必恒定。
 
-[os/src/sync/condvar.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/condvar.rs)　｜　边界 S
+### C8.4　条件变量 · 已验证
 
-- **前提**　持有关联锁，保证解锁到登记阻塞期间不丢通知，选择并证明该条件或标作假设。
-- **要证**　wait 释放锁、登记、阻塞，恢复并重获锁后才返回。signal 唤醒至多一名既有等待者，不积存通知。
-- **反例或边界样例**　通知早于登记。唤醒后忘记重新加锁。
+`os/src/kernel/sync.rs` · `os/src/hal/sync.rs` · `verification/proofs/Sync.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/condvar.rs) · 边界 S
 
-### C8.5　安全序列判定 · 先证
+- **前提**　调用者持有关联锁。平台保证解锁到登记阻塞之间无切换，恢复时对应的通知已经发生，关联锁和条件变量仍有效。
+- **已证**　`wait` 按释放、登记、阻塞和重获锁的顺序执行。`signal` 对空队列无效，否则仅通知队首。若登记时前方有 `k` 人，此后新到者不能抢在该线程之前，前方 `k` 人被通知后的下一次通知选中它。
+- **反例与边界**　通知不携带锁。线程醒来后可能再次阻塞，只有重获锁才能返回。证明不要求一定有人发出通知。
 
-[os/src/sync/deadlock.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/deadlock.rs)　｜　边界 S
+### C8.5　安全序列判定 · 已验证
 
-- **前提**　资源维度一致，每行至多请求一个单位，累计不溢出。
-- **要证**　is_safe 为真当且仅当存在能逐一完成各行的排列。空请求行可完成，其他行要求对应 work>0，每行只归还已分配资源一次。不改实账。
-- **反例或边界样例**　后行能解锁前行、全体互等、空表、重复入账。
+`os/src/kernel/deadlock.rs` · `verification/specs/Deadlock.antt` · `verification/proofs/Deadlock.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/sync/deadlock.rs) · 边界 S
 
-### C8.6　检测开关与拒绝 · 组装
+- **前提**　每次只检查一个进程的一类资源。矩阵行列、资源下标和计数有效，每行至多请求一种资源的一个单位。平台提供独立的模拟副本。
+- **已证**　`is_safe` 返回真当且仅当存在能依次完成快照中所有剩余行的排列。无请求或所需资源可用时可选该行，选中后只归还一次原分配。未完成行数严格下降，扫描过程不修改实际分配。
+- **反例与边界**　空表可完成。后一行归还资源可使前一行具备条件。若仍有未完成行且找不到可选行，则不存在完整序列。
 
-[os/src/syscall/sync.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/sync.rs)　｜　边界 S
+### C8.6　检测开关与拒绝 · 已验证
 
-- **前提**　有效对象、进程内两套独立检测器、调用前无遗留请求。
-- **要证**　469 只接收 0 或 1，开启要两类都安全。拒绝的锁或信号量申请返回 -0xDEAD，清除试探请求，不发生真实获取。线程记录清理不等于释放资源。
-- **反例或边界样例**　开关无效仍更新。试探失败留下 need。混合资源环检查适用范围。
+`os/src/kernel/deadlock.rs` · `os/src/platform/syscall/sync.rs` · `verification/proofs/Deadlock.antt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/sync.rs) · 边界 S
 
-### C8.7　定时唤醒 · 组装
+- **前提**　互斥锁和信号量各有独立检测器。受检申请的对象有效，补齐空行后当前线程的请求槽原为空，试探与提交之间无干扰。
+- **已证**　469 传 0 同时关闭两类检测，传 1 仅在两类快照都安全时开启。失败返回 `-1`，两个开关不变。受检申请被拒绝时，清除试探请求并保持原分配与可用量，拒绝码为 `-0xDEAD`。
+- **反例与边界**　拒绝后可重新检测。条件变量重取锁只登记请求，绕过安全判定。退出时清除线程记录不会自动归还资源。
 
-[os/src/timer.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/timer.rs)　｜　边界 S、H
+### C8.7　定时唤醒 · 已验证
 
-- **前提**　时钟单调，队列与阻塞原因匹配，未溢出，快照固定。
-- **要证**　移除并唤醒到期项，不提前唤醒未来项，取消后不重复唤醒。是否及时调用检查函数另列为环境进展条件。
-- **反例或边界样例**　同一时刻多个到期。取消后又按旧记录唤醒。
+`os/src/kernel/timer.rs` · `os/src/hal/timer.rs` · `verification/properties/thread.rt` · [原版参考](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/timer.rs) · 边界 S、H
+
+- **前提**　时钟单调，一次检查使用固定毫秒快照。堆顶为最早期限，每次取出只消费一个登记，取消以线程实例为准。
+- **已证**　`millis` 将计数器读数除以 12500。对任意一项登记，若它仍在堆中且期限不晚于快照，`drain` 将其移除并交付一次。未来项保持原状，已取消项不会再次交付。
+- **反例与边界**　同一时刻到期的多项允许任意先后。同一快照再次检查不能重复交付。时钟中断是否及时到达、就绪线程何时运行依赖环境。

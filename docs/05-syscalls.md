@@ -130,6 +130,33 @@ RV64 的 `trap_handler` 将原始 `scause` 和保存的现场交给 `Batch::on_t
 
 管道沿用 63 read 和 64 write。正长度读在仍有写端时尝试读满，写端全部消失后先排空余量，再按本次实读长度返回。控制信号和故障处理见[第七章模型与证明](10-ch7-design.md)。
 
+## 第八章的线程、同步与检测
+
+`ch8-rattle:os/src/kernel/syscall.rs::operation` 识别 35 个调用号。`os/src/platform/syscall/mod.rs` 从 `a0…a3` 取参数，按进程查找同步对象。以下新增入口以有效下标、资源充足和计数可表示为前提。若系统调用阻塞，线程恢复后才继续调用并向当前 Trap 页的 `a0` 写回结果。
+
+| 编号与调用 | 参数及返回 |
+| --- | --- |
+| 101 sleep | `a0` 为毫秒数。以当前毫秒读数加等待量得到期限，溢出时取 `u64::MAX`。登记并阻塞，获调度恢复后返回 0。用户库的 `sleep_blocking` 调用此入口，`sleep` 使用读时钟和让出循环。 |
+| 178 gettid | 返回当前进程内的线程号。主线程为 0。172 getpid 仍返回所属进程号。 |
+| 460 thread_create | `a0` 为线程入口，`a1` 为启动参数。子线程的 `sepc` 指向入口，`sp` 指向自己的用户栈顶，`a0` 收到启动参数。调用者得到新 TID。 |
+| 462 waittid | `a0` 为目标 TID。等待自身或空槽返回 `-1`，未退出返回 `-2`，已退出则返回该槽的退出码并清槽。用户库 `waittid` 遇 `-2` 自动让出并重试。 |
+| 463 mutex_create | `a0 = 1` 创建阻塞锁，其他值创建争用时让出重试的自旋型锁。返回进程内的锁编号。 |
+| 464 mutex_lock | `a0` 为锁编号。经检测拒绝时返回 `-0xDEAD`，成功获得锁后返回 0。 |
+| 466 mutex_unlock | `a0` 为锁编号。持有者释放时，若有阻塞者则将锁直接交给队首并唤醒它。正常返回 0。 |
+| 467 semaphore_create | `a0` 为初始可用量，返回进程内的信号量编号。 |
+| 468 semaphore_up | `a0` 为信号量编号。增加一个单位，有等待者就交给队首。允许跨线程通知，正常返回 0。 |
+| 469 enable_deadlock_detect | `a0 = 0` 关闭两类检测，`a0 = 1` 要求互斥锁和信号量两类快照均安全才开启。成功返回 0，参数非法或开启失败返回 `-1`，两开关保持原值。 |
+| 470 semaphore_down | `a0` 为信号量编号。被拒绝返回 `-0xDEAD`，获准后先减计数，若结果为负则入队阻塞。取得一个单位后返回 0。 |
+| 471 condvar_create | 创建空等待队列，返回进程内的条件变量编号。 |
+| 472 condvar_signal | `a0` 为条件变量编号。最多唤醒一名已有等待者，空队列不保存通知，返回 0。 |
+| 473 condvar_wait | `a0` 为条件变量编号，`a1` 为已持有的锁编号。释放锁、入队、阻塞，收到通知后重取锁，成功后返回 0。重取只登记请求，跳过 464 的拒绝检查。 |
+
+**生命周期。** 93 exit 结束当前线程。非主线程在退出时就归还 TID 并撤销用户栈和 Trap 页，尚未读取的槽可能被同号新线程覆盖。`sys_waittid` 的下标越界会触发 panic。回收已退出的线程时，内核另用清槽标志区分退出码与 `-1`、`-2` 两种状态，用户态只看到数值。主线程退出结束整个进程，移除其他线程的就绪和定时登记。220 fork 和 221 exec 要求 `tasks.len() == 1`，清除槽不会缩短向量，创建过工作线程的进程即使已等待回收也可能触发断言。
+
+**与第七章的差异。** 129 kill 的 `a0` 仍为 PID，`a1` 低 32 位改为掩码，允许信号位 2、4、6、8、11 的组合。成功将这些位并入目标进程并返回 0，目标不存在或含未知位返回 `-1`。134、135、139 和 214 不再分发，未识别编号走 panic。35、37、80、140、215、222、400 七项直接返回 `-1`。
+
+`verification/rv64_threads.rs` 覆盖退出、复用、回收与取消定时。`verification/rv64_sync.rs` 检查开关、拒绝后重试、信号量与条件变量重新加锁。证明范围见[第八章局部规格](03-specs.md)和 [S8、S9](04-system.md)。
+
 ## 各参考分支的分发表
 
 下表按 `ch2` 至 `ch8` 各自的 `os/src/syscall/mod.rs` 整理。✓ 表示存在分发臂，× 表示已分发但处理函数固定返回 `-1`，— 表示没有分发。符号描述参考内核支持的入口，各项的证明进度见[规格索引](03-specs.md)。仅声明常量而未分发的编号不计入。
@@ -184,5 +211,5 @@ RV64 的 `trap_handler` 将原始 `scause` 和保存的现场交给 `Batch::on_t
 1. ch3 与 ch4 都有 `trace`。ch3 直接对数值地址做 volatile 访问，ch4 先按用户页表检查。ch5 起该分发消失。
 2. ch5、ch6、ch7 用进程 stride。ch8 的线程队列改用 FIFO。`set_priority` 即使仍在分发表，也没有给 FIFO 增加优先级。
 3. ch7 的 `kill` 参数表示信号编号，ch8 解释为掩码。核对两章的 [ch7 process.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/438c78ca687e52efb4ad585ceda4520ba64cddab/os/src/syscall/process.rs) 和 [ch8 process.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/process.rs)。ch8 也没有 ch7 的完整信号处理分发。
-4. ch8 的七个 × 见 [process.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/process.rs#L196-L249) 与 [fs.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/fs.rs#L125-L151)。对这些入口，应复现失败行为并核对没有业务状态变更。此前的成功规格只在对应版本重放。
+4. ch8 的七个 × 见 [process.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/process.rs#L196-L249) 与 [fs.rs](https://github.com/LearningOS/rCore-Tutorial-Code-2026A/blob/f2ec273a9dbc82b21f2c65b4c0a61d3e93e48530/os/src/syscall/fs.rs#L125-L151)。`ch8-rattle` 在平台分发处统一返回失败，早先章节的成功规格仅适用于对应分支。
 5. 测试一个接口至少记录调用号、有效参数范围、任务身份、返回值或不返回原因、可见状态差。QEMU 内只有总通过提示不足以断言分支覆盖。

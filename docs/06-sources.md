@@ -18,9 +18,11 @@
 | 第五章 | [进程模型与证明](08-ch5-design.md) · `ch5-rattle:os/src/kernel/process.rs` · `ch5-rattle:os/src/kernel/task.rs` · `ch5-rattle:verification/proofs/System.antt` |
 | 第六章 | [文件系统模型与证明](09-ch6-design.md) · `ch6-rattle:os/src/kernel/fs/` · `ch6-rattle:easy-fs/src/verified/` · `ch6-rattle:verification/proofs/IoSystem.antt` |
 | 第六章的设备与存储 | `ch6-rattle:os/src/kernel/block.rs` · `verification/proofs/` 下的 `Device.antt`、`Storage.antt`、`Directory.antt` 和 `Files.antt` · `verification/block_gdb.py` |
-| 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) |
 | 第七章 | [通信与信号](10-ch7-design.md) · `ch7-rattle:os/src/kernel/` 下的 `argv.rs`、`fs/pipe.rs`、`record.rs`、`signal.rs` 和 `trap.rs` · `verification/proofs/` 下的 `Pipe.antt`、`Recipients.antt` 和 `Signal.antt` |
-| 运行证据 | [前七章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
+| 第八章 | [线程与同步](11-ch8-design.md) · `ch8-rattle:os/src/kernel/` 下的 `task.rs`、`trap.rs`、`timer.rs`、`sync.rs` 和 `deadlock.rs` · `verification/proofs/` 下的 `Switch.antt`、`Threads.antt`、`Sync.antt` 和 `Deadlock.antt` |
+| 第八章的组合检查 | `ch8-rattle:verification/properties/` 下的 `thread.rt`、`sync.rt` 和 `deadlock.rt` · 同一页表下的线程现场对照见 `verification/trap_gdb.py` |
+| 用户程序 | [外部测试仓库](https://github.com/LearningOS/rCore-Tutorial-Test) · 第 2 至 8 章在 `rCore/` 执行 `./scripts/setup-user.sh` |
+| 运行证据 | [前八章复现与实测结果](01-reproduction.md) · [按性质查证据](data/specs.json) · [后续章节记录模板](templates/evidence.md) |
 
 从外层仓库根目录查看本地代码。若尚未创建某个本地分支，查看时可使用带 `origin/` 前缀的远程跟踪引用。
 
@@ -46,6 +48,11 @@ git -C rCore show ch6-rattle:verification/proofs/IoSystem.antt
 git -C rCore show ch6-rattle:verification/proofs/Device.antt
 git -C rCore show ch7-rattle:verification/proofs/Pipe.antt
 git -C rCore show ch7-rattle:verification/proofs/Signal.antt
+git -C rCore show ch8-rattle:verification/properties/thread.rt
+git -C rCore show ch8-rattle:verification/proofs/Threads.antt
+git -C rCore show ch8-rattle:verification/proofs/Sync.antt
+git -C rCore show ch8-rattle:os/src/kernel/deadlock.rs
+git -C rCore show ch8-rattle:verification/proofs/Deadlock.antt
 ```
 
 ## Rattle、AnTT 和 Rust

@@ -261,20 +261,47 @@ make -C rCore/os check-pipe
 
 `ch7_usertest` 的扩展列表为空，因此回归仍检查 `ch6_usertest` 的 27 个和 `ch7b_usertest` 的 16 个子进程。详细范围见[第七章](10-ch7-design.md)。
 
-## 后续章节计划
+## ch8　线程与同步
 
-以下是第 8 至 9 章参考实现的要点与候选检查。运行参考实现时使用对应的 `chN` 分支，在 `chN-rattle` 上开发。各章实际装入的应用以当次构建为准。
+```bash
+git -C rCore switch ch8-rattle
+./rCore/scripts/setup-user.sh
+make -C rCore/os run
+```
 
-### ch8　内核线程与同步
+默认 `CHAPTER=8 TEST=8 BASE=1`，在 `rCore/os/` 内直接执行 `make run`。`ch8b_initproc` 启动 `ch7b_user_shell`。在 `>> ` 提示符下输入以下命令，按 `Ctrl+A` 再按 `x` 退出 QEMU。
 
-参考文件　`os/src/task/manager.rs`、`os/src/syscall/sync.rs`、`os/src/sync/deadlock.rs`
+```text
+ch8b_threads_arg
+ch8b_sync_sem
+ch8b_test_condvar
+ch8b_usertest
+```
 
-- **变化**　以进程保存共享资源，线程作为调度单位，FIFO 取代 stride。增加等待、定时唤醒、两类互斥、信号量、条件变量和可选的资源检测。`kill` 的第二参数按位图解释。须按 [本章分发表](05-syscalls.md) 处理消失与固定失败的功能。
-- **先检查启动**　`ch8:os/Makefile` 打包源目录改为 `../user/src/bin/`，第 6、7 章用 `../user/build/app/`。先核实镜像含 `ch8b_initproc`。普通运行中写有 `-M 128m`，调试入口为 `-m 128M`。在同版 QEMU 上先复现原命令并记录诊断，若确实不兼容，单列启动参数修正与前后结果，保留只读原版。
-- **验收**　先保持检测默认关闭，跟踪 `ch8b_test_condvar`、`ch8b_sync_sem`、`ch8b_race_adder_mutex_spin`、`ch8b_phil_din_mutex`。另开检测开启场景，观察安全申请、被拒申请及拒后状态。不要把一种资源的判定扩大为全系统无死锁。
-- **先证明**　C8.1–C8.7。单核仍需证明或假设解锁到入队间没有会丢通知的干扰。记录线程退出、等待者恢复与实际释放的先后。
+用 `make -C rCore/os run BASE=2` 重新打包扩展组，再输入 `ch8_deadlock_mutex1`、`ch8_deadlock_sem1`、`ch8_deadlock_sem2` 和 `ch8_usertest`。`ch8_deadlock_sem1` 会在检测器拒绝请求时打印 `failed!`，预期最后出现 `deadlock test semaphore 1 OK!`，进程退出码为 0。
 
-### ch9　设备与网络
+`ch8-rattle` 从 `user/build/app/` 打包本章筛选的应用，参考分支 `ch8` 的原始 Makefile 则从 `user/src/bin/` 取文件。第八章的 128 字节 inode 使用 28 个直接块指针，第七章使用 27 个并保留链接计数。切章后由 `make run` 按本章布局重新构建磁盘镜像。
+
+线程 FIFO 取代进程 stride 调度。`kill` 的第二参数改为掩码。`sigaction`、`sigprocmask`、`sigreturn` 和 `sbrk` 已移出分发表，`set_priority`、`mmap`、`munmap`、`spawn`、`fstat`、`linkat` 和 `unlinkat` 固定返回 `-1`。详见[章节分发表](05-syscalls.md)。
+
+```bash
+make -C rCore/os mir
+make -C rCore/os dual
+make -C rCore/os check RCORE_CHECK_JOBS=8
+make -C rCore/os check-bss check-trap check-block
+make -C rCore/os check-pipe
+```
+
+| 检查 | 内容与判定 |
+| --- | --- |
+| 正式验证与反例 | `make verify` 输出 `os/target/verification/verified/ch8.mir`。`make check` 另含 110 项反例、宿主 Rust 测试、easy-fs 和打包器测试，以及 QEMU 回归。 |
+| QEMU 差分 | `verification/qemu.py` 从 `ch8` 或 `origin/ch8` 提取参考内核。两个内核分别使用相同镜像的可写副本。基础组 50 个 ELF、12 条 shell 命令，`ch8b_usertest` 核对 20 个子进程。扩展组 84 个 ELF、4 条命令，`ch8_usertest` 核对 23 个子进程。两组均按程序名和退出码逐项核对。 |
+| 额外 RV64 用例 | 临时加入 `rv64_ipc`、`rv64_sync`、`rv64_hold` 和 `rv64_threads`，检查参数与管道、检测器拒后重试、在途写端引用、TID 复用与定时取消。另在 `ch8-rattle` 单独运行 `rv64_threads blocked` 和 `rv64_hold cancel`，检查主线程退出时的阻塞线程回收和在途写端释放后的 EOF。 |
+| 独立检查 | `check-trap` 在 `ch8b_threads_arg` 创建线程时对照 TID 0 和 1 的用户页表、`sscratch`、Trap 物理页、栈和恢复寄存器。`check-bss`、`check-block` 分别检查清零和块设备。`check-pipe` 用独立镜像核对 1000 轮管道传输。 |
+
+可用 `python3 -B rCore/verification/qemu.py` 单独运行差分与 RV64 用例。模型假设、参考行为及回收差异见[第八章说明](11-ch8-design.md)。
+
+## ch9　设备与网络计划
 
 - **环境**　使用分支内的 `user-ch9/`。QEMU 需要 VirtIO 和用户模式网络，预留 UDP 6200、TCP 6201。用户测试用 `make -C rCore/os run TEST=1`，图形入口用 `make -C rCore/os run GUI=on`。
 - **待梳理**　先确定设备、驱动、中断、网络和用户交互的边界，再补充规格。现有 42 项局部规格覆盖第 1 至 8 章。
